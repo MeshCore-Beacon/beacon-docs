@@ -38,6 +38,20 @@ healthy observer with evidence beats it by 3 dB. So a poller that stops getting 
 to another observer Beacon has heard the repeater through, and takes the job back once it recovers
 and is the stronger signal. An observer without evidence never takes the job from one with it.
 
+### Observers that follow another server
+
+A claim can arrive from an observer that takes its policy from a different Beacon, for example
+when two servers read the same broker. Beacon calls that claim foreign. It tells them apart by the
+`poll_url` in the claim, or, for firmware that does not send one, by whether the observer asked
+this server for its policy in the last 6 hours.
+
+A foreign observer ranks behind every observer of your own, so it never takes a repeater from one
+of them, and it is never given a requested repeater. Its readings are still stored and shown under
+the usual evidence rule. If your observers reach Beacon at a host other than
+`accounts.public_url`, list it in `polling.public_hosts`. A read-only server cannot record who
+asks it, so point `poll.url` at the writable one. The exact rule is in the
+[API contract](api-contract.md#foreign-claims).
+
 ## What Beacon needs
 
 Set `polling` in `config.yaml`. See [Configuration](configuration.md#repeater-polling) for every key.

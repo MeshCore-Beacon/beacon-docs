@@ -562,6 +562,8 @@ The other side of [Node polling](#node-polling): what an observer that polls say
     "receivedAt": 1795800000000,
     "live": true,
     "acceptsRequests": true,
+    "foreign": false,
+    "pollHost": "beacon.example.com",
     "pollIntervalMinutes": 60,
     "slots": { "max": 8, "used": 5, "own": 3, "requested": 2, "free": 3 }
   },
@@ -593,6 +595,8 @@ The other side of [Node polling](#node-polling): what an observer that polls say
 | `claim.receivedAt` | When Beacon received it, epoch ms. |
 | `claim.live` | True while the claim is under 65 minutes old. A claim is kept for about a day after that, so `false` means the observer has stopped claiming. `isPoller` on the node does not check this. |
 | `claim.acceptsRequests` | The observer takes repeaters handed out by [telemetry requests](#telemetry-requests). |
+| `claim.foreign` | `true` when the observer follows another server (see [Foreign claims](#foreign-claims)). From 2.3.1; an older server leaves the field out. |
+| `claim.pollHost` | The host of the claim's `poll_url`, lowercase. `null` when its firmware does not send one. From 2.3.1; an older server leaves the field out. |
 | `claim.pollIntervalMinutes` | How often the observer polls each repeater, in minutes, from the claim's `poll_interval`. `null` when its firmware does not report it. From 2.3.1; an older server leaves the field out. |
 | `claim.slots` | `max` is the most repeaters this observer holds: the claim's `max_slots`, or 8 when its firmware does not report one (always 8 before 2.3.1). `used` is how many the claim lists, split into `own` (set up by the observer's owner) and `requested`. `free` is how many more requested repeaters Beacon could hand it now: the free seats the claim reported, never more than `max` minus `used`, less any seats Beacon has handed out that the claim does not list yet. It is `0` when the claim is not live or does not accept requests. `used` plus `free` can be less than `max`. |
 | `readings24h` | Readings Beacon received from this observer in the last 24 hours, trusted or not. |
@@ -1827,6 +1831,7 @@ not retained, and refreshes it about every 30 minutes. Each claim replaces the p
 {"v": 2, "origin": "Name", "origin_id": "<UPPER hex>", "timestamp": "2026-11-13T22:13:20Z",
  "plugin": "meshcore.observer_fw/<fw>", "policy_version": "a1b2", "community": true,
  "accepts_requests": true, "request_slots": 3, "max_slots": 8, "poll_interval": 60,
+ "poll_url": "https://beacon.example.com",
  "nodes": [{"node_id": "<lower hex>", "reply_hops": 0, "via": null, "key": "own", "snr": 6.5,
             "state": "ok", "misses": 2,
             "last_attempt": "2026-11-13T22:11:40Z", "last_ok": "2026-11-13T22:12:30Z"}]}
@@ -1853,6 +1858,10 @@ not retained, and refreshes it about every 30 minutes. Each claim replaces the p
   it the limit is 8. `poll_interval` is how often the observer polls each repeater, in minutes;
   zero or a negative number counts as absent. Both are absent from firmware that does not report
   them.
+- `poll_url` is read from 2.3.1; an older server ignores it. It is the device's `poll.url`: the
+  server it asks for its policy. Beacon keeps only the host, lowercased, and accepts a bare host
+  too. A value that is not a host name of letters, digits, dots and hyphens counts as absent.
+
 - `accepts_requests`, `request_slots`, `requested`, `state`, `misses`, `last_attempt` and
   `last_ok` are absent from claims sent by clients without request support. Those still send
   `"v": 2`; there is no v1 claim.
@@ -1867,6 +1876,30 @@ not retained, and refreshes it about every 30 minutes. Each claim replaces the p
 - The whole claim is also dropped when it is over 16384 bytes, `v` is not `2`, a node's
   `reply_hops` is not `0` or `1`, its `snr` is not a finite number, or its `last_attempt` or
   `last_ok` is not a valid time.
+
+### Foreign claims
+
+A claim can reach a server the observer does not follow: two servers that read the same broker, or
+a broker that forwards from others. From 2.3.1 Beacon marks such a claim foreign. A claim is the
+server's own when either holds:
+
+- its `poll_url` host is one of `polling.public_hosts` (the host of `accounts.public_url` counts
+  as one), or
+- the observer asked this server for its policy or owners answer in the last 6 hours.
+
+Otherwise it is foreign. A foreign observer:
+
+- ranks behind every observer that follows this server, whatever its evidence, so it is the
+  poller only for a repeater nobody else claims,
+- is never given a requested repeater,
+- has its readings stored and counted under the same advert evidence rule as any other ranked
+  observer.
+
+An ask is recorded only for a key that is already an observer here, about once in 10 minutes
+for each observer. A server with `server.read_only` records none, so observers must send their
+policy and owners requests to the writable server, or name it in `poll_url`. Asking clears the mark on the stored claim at once; the next election, within a
+minute, ranks the observer as the server's own. When an upgrade to 2.3.1 runs, every observer with
+a stored claim counts as having just asked.
 
 ### Reading message
 
