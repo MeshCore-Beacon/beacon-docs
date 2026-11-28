@@ -444,7 +444,6 @@ cache:
 #polling:
 #  enabled: false              # turn repeater polling on; needs mqtt_hosts
 #  mqtt_hosts: []              # brokers your observers publish to: plain hostnames, no port, up to 4
-#  public_hosts: []            # hosts observers reach this server at (their poll.url), no scheme or port, up to 4
 #  direct_window: 1h           # poll a repeater again once its newest reading is this old; 30m to 24h
 #  grace: 30m                  # extra wait for each standby before it steps in for the poller; 10m to 2h
 #  max_requests: 2             # poll attempts per repeater in each window; 1 to 3

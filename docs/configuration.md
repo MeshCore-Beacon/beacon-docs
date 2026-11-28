@@ -328,7 +328,6 @@ the key.
 |---|---|---|---|
 | `enabled` | `false` | | Turns polling on. Needs `mqtt_hosts`. |
 | `mqtt_hosts` | none | 1 to 4 hosts when enabled | Broker hosts observers publish to. Plain hostnames of 1 to 63 letters, digits, dots or hyphens, no port. Sent to observers so they pick the matching MQTT slot. |
-| `public_hosts` | none | up to 4 hosts | The hosts observers reach this server at, as in their `poll.url`. Plain hostnames, no scheme or port. The host of `accounts.public_url` is added on its own. A claim that names one of them is this server's own; see [Foreign claims](api-contract.md#foreign-claims). |
 | `direct_window` | `1h` | `30m` to `24h` | How old the newest reading may get before the poller asks again. |
 | `grace` | `30m` | `10m` to `2h` | The extra wait for each standby rank. |
 | `max_requests` | `2` | 1 to 3 | Poll starts per repeater per window, sent to observers. |
