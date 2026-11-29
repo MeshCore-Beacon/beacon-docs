@@ -154,6 +154,17 @@ shows how to check it. If you enforce the [fail2ban jails](../app_config/fail2ba
 add `protocol="tcp,udp"` to the ban action as shown there: the default bans TCP only, so a
 banned address could still reach the site over HTTP/3.
 
+## Upgrading to 2.3.3 from 2.3.2
+
+Server 2.3.3 pairs with Beacon Web 2.3.2. There are no config changes. Migration 095 runs on start
+and adds one small index on `repeater_readings`; it only covers readings stored as foreign, so it is
+empty on a server without `polling.foreign_claims: check`.
+
+It adds local pollers: an observer that sends readings and no claim, as the firmware's local mode
+does, is tagged a poller marked Local and lists the repeaters it reports. See
+[Repeater polling](repeater-polling.md). Older web and app builds keep working and show such an
+observer as a plain poller.
+
 ## Upgrading to 2.3.2 from 2.3.1
 
 Server only: Beacon Web and BEACON Mobile stay on 2.3.1. There are no migrations and no config
