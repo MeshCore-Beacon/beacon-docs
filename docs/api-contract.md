@@ -1927,7 +1927,7 @@ From 2.3.1 Beacon checks it, whatever `polling.foreign_claims` is set to:
 - A claim with `sig` that does not verify is dropped. So is one with only one of the two fields,
   either of them `null`, a `poll_url` that is not a host, a `sig` that is not 128 hex characters, a
   missing `request_slots`, `max_slots` or node `misses`, the same node listed twice, a node
-  `state` that is not 1 to 32 lowercase letters or underscores, or any key named twice in the JSON.
+  `state` that is not 1 to 32 lowercase letters or underscores, or any key named twice or not in plain lowercase.
   The state rule keeps the separators out of a field, so the signed line can be read only one way.
 - A signature proves the claim came from the observer and names that server. It does not prove the
   server accepted the observer.
@@ -2062,7 +2062,7 @@ From 2.3.1 Beacon checks it:
   or fewer than one reading, a `sig` that is `null` or not 128 hex characters, a time in another
   form, a `temperature_c` or `snr` finer than one decimal, a `last_snr` finer than two, a `stats`
   field not in the list above, a v1 message with no `battery_mv`, a `null` in a signed field, or
-  any key named twice in the JSON.
+  any key named twice or not in plain lowercase.
 
 ---
 
