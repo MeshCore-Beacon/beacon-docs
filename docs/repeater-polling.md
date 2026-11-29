@@ -38,6 +38,54 @@ healthy observer with evidence beats it by 3 dB. So a poller that stops getting 
 to another observer Beacon has heard the repeater through, and takes the job back once it recovers
 and is the stronger signal. An observer without evidence never takes the job from one with it.
 
+## Foreign observers
+
+By default Beacon treats every observer that sends it a claim as one of its own. That is right when
+only your observers publish to your broker. It is wrong when claims from observers that follow
+another server reach yours: when two servers read the same broker, or when your server reads a
+[rebroadcaster](configuration.md#behind-a-rebroadcaster) that forwards from many brokers. Beacon
+would rank those observers, make one the poller, and hand it requests it never hears about.
+
+`polling.foreign_claims: check` makes Beacon tell them apart:
+
+```yaml
+polling:
+  enabled: true
+  mqtt_hosts: [mqtt1.example.com]
+  foreign_claims: check
+```
+
+- An observer is yours when its claim names your server. Current observer firmware puts the host of
+  its `poll.url` in the claim and signs it; Beacon compares that with `DOMAIN` from the server's
+  environment.
+- Older firmware does not say. Its claim is yours when it arrived on one of `mqtt_hosts`, which
+  Beacon only knows behind a rebroadcaster (`MQTT_BROKER_n_REBROADCAST=true`). Without one, a claim
+  from older firmware is dropped.
+- Everything else is foreign: an observer that names another server, one that came in through
+  another broker, and one that sends readings and no claim at all, as the firmware's local mode
+  does.
+
+A foreign observer is never the poller or a standby and is never given a requested repeater, because
+your server cannot tell it what to do. Its readings are still stored and shown, marked as foreign,
+when Beacon has heard it receive the repeater directly. A repeater that one of your observers and a
+foreign one both check is polled by both: a foreign reading does not make your poller skip its turn.
+When someone requests telemetry for a repeater a foreign observer already checks, the apps ask them
+to confirm first.
+
+Before turning it on:
+
+- Set `DOMAIN` to the host your observers have in `poll.url`. Startup stops without it.
+- If you read a rebroadcaster, set `MQTT_BROKER_n_REBROADCAST=true` for it, or every claim from
+  older firmware is dropped. Startup logs a warning when `check` is on and no broker has it.
+- Expect a short changeover. At the first start with `check` on, and after a change to `DOMAIN` or
+  `mqtt_hosts`, Beacon drops the claims it already had, because it cannot tell whose they were. Each
+  observer is placed again by its next claim, at most 30 minutes later. Until then its repeaters
+  show no poller and its readings arrive marked foreign.
+- With `authority: approved`, a foreign observer's readings are shown only once you approve it.
+
+The exact rules, the signature and the fields the API adds are in the
+[API contract](api-contract.md#foreign-observers).
+
 ## What Beacon needs
 
 Set `polling` in `config.yaml`. See [Configuration](configuration.md#repeater-polling) for every key.

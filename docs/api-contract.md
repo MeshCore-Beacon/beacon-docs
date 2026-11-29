@@ -276,6 +276,7 @@ GET /api/v1/packets/{packetHash}
 | `firstHeardAt`, `lastHeardAt` | number | Epoch ms |
 | `firstToLastMs` | number | Spread between first and last observation |
 | `observationCount` | number | Observations across all observers |
+| `brokers` | array of strings | The MQTT brokers the packet arrived through, by name. Behind a [rebroadcaster](configuration.md#behind-a-rebroadcaster) these are the brokers it was first published to; otherwise the server's own connections (`mqtt1`, `mqtt2`). Empty for a packet stored before 2.3.1. A broker that delivers the packet after the first can take one presence flush (a few seconds) to appear. From 2.3.1; an older server leaves the field out. |
 | `resolvedRoute` | array | TRACE only: the probed route, resolved hop by hop |
 | `observations` | array | One entry per observer hearing |
 
@@ -293,7 +294,7 @@ Each observation:
 | `rssi`, `snr` | number | dBm / dB, each omitted when the observer did not report a usable value. A usable RSSI is -164 to -1 dBm and a usable SNR is -32 to 32 dB. An SNR of 0 is a real reading when it comes with a usable RSSI; 0 with no RSSI is how observers write "unknown" and is omitted. A missing value is never sent as 0 and never counted in an average. |
 | `propagationTimeMs` | number | Milliseconds after the packet's first observation (0 for the first) |
 | `radio` | object | `freqMhz`, `spreadFactor`, `bandwidthKhz`, `codingRate`, copied from the observer |
-| `sourceBroker` | string | Name of the MQTT broker it arrived through |
+| `sourceBroker` | string | The broker that delivered this observation first. The same observation usually arrives through every broker its observer publishes to, so this is not the full list: use the packet's `brokers` for where the packet came from, and the observer's `brokers` for where the observer publishes. |
 | `resolvedPath` | array | Per-hop resolution |
 | `resolvedSource`, `resolvedDestination` | object | The packet's endpoints, for types that carry them (ADVERT by full key; REQUEST, RESPONSE, TEXT_MESSAGE, PATH and ANON_REQ by 1-byte hash) |
 
@@ -438,6 +439,7 @@ Any other value of `range`, `interval` or `include`, or a `nodeId` that is not a
   "interval": "6h",
   "polled": true,
   "untrustedReadings": 0,
+  "foreign": "none",
   "points": [
     {
       "t": 1794700800000, "readings": 3,
@@ -455,6 +457,7 @@ Any other value of `range`, `interval` or `include`, or a `nodeId` that is not a
 | `range`, `interval` | The values used, defaults filled in. |
 | `polled` | True when Beacon has ever stored a reading for this node, trusted or not. It does not depend on `range` or `include`. |
 | `untrustedReadings` | Readings inside `range` that were left out because `include=untrusted` was not sent. Always 0 when it was sent. |
+| `foreign` | `none`, `some` or `all`: how many of the readings behind `points` came from [foreign observers](#foreign-observers). Counts the readings in `range` that were returned, so untrusted ones only with `include=untrusted`. `none` when there are no points. From 2.3.1. |
 | `points` | Ascending by `t`. A bucket with no readings is not sent, so a gap between points is a gap in polling. |
 | `t` | Bucket start, epoch ms, aligned to UTC. |
 | `readings` | How many readings fell in the bucket. |
@@ -535,7 +538,9 @@ Who polls this node right now. A `400` for a `nodeId` that is not a UUID and a `
   "polled": true,
   "latestReadingAt": 1794702630000,
   "poller": { "observerId": "8f0c6a52-0d56-4a47-9c36-3e8f1c2f4b11", "name": "HOWL V4.2" },
-  "standbys": [ { "observerId": "5b1d0f1e-7c3a-4d0e-8a56-9f2b6c1d7a20", "name": "Ridge West", "rank": 1 } ]
+  "standbys": [ { "observerId": "5b1d0f1e-7c3a-4d0e-8a56-9f2b6c1d7a20", "name": "Ridge West", "rank": 1 } ],
+  "foreign": [ { "observerId": "0c9e2f6b-1d34-4b7e-9a11-6f3d2c8b5e40", "name": "Lakeside", "pollHost": "other.example.org",
+                 "signed": true, "claimed": true, "latestReadingAt": 1794702000000 } ]
 }
 ```
 
@@ -545,6 +550,8 @@ Who polls this node right now. A `400` for a `nodeId` that is not a UUID and a `
 | `latestReadingAt` | Time of the newest trusted reading, epoch ms. `null` when there is none, even if untrusted readings exist. |
 | `poller` | The observer ranked first: `observerId` and `name`. `null` when nobody is assigned. |
 | `standbys` | The other assigned observers, in rank order, each with `observerId`, `name` and `rank` (1, 2, ...). An empty array when there are none. The poller has no `rank` field. |
+
+| `foreign` | [Foreign observers](#foreign-observers) that check the node: a live foreign claim names it, or one delivered a reading of it in the last 24 hours. Each has `observerId`, `name`, `pollHost` (the server it says it follows, or `null`), `signed` (its claim's signature checked out), `claimed` (`false` for one that only sends readings) and `latestReadingAt` (its newest reading of the node, epoch ms or `null`). By name. They are never the poller or a standby. An empty array when there are none, which is always the case with `polling.foreign_claims: off`. From 2.3.1. |
 
 `name` is the observer's display name, or the first 8 hex characters of its public key when it has none.
 
@@ -562,10 +569,14 @@ The other side of [Node polling](#node-polling): what an observer that polls say
     "receivedAt": 1795800000000,
     "live": true,
     "acceptsRequests": true,
+    "signed": true,
+    "foreign": false,
+    "pollHost": "beacon.example.org",
     "pollIntervalMinutes": 60,
     "slots": { "max": 8, "used": 5, "own": 3, "requested": 2, "free": 3 }
   },
   "readings24h": 212,
+  "foreignReadings24h": 0,
   "targets": [
     {
       "nodeId": "3d0a8a8e-1c55-4c0b-9f0e-6a1f0b7f2c11",
@@ -593,9 +604,13 @@ The other side of [Node polling](#node-polling): what an observer that polls say
 | `claim.receivedAt` | When Beacon received it, epoch ms. |
 | `claim.live` | True while the claim is under 65 minutes old. A claim is kept for about a day after that, so `false` means the observer has stopped claiming. `isPoller` on the node does not check this. |
 | `claim.acceptsRequests` | The observer takes repeaters handed out by [telemetry requests](#telemetry-requests). |
+| `claim.signed` | True when the claim carried a [signature](#claim-signature) made with the observer's own key and it checked out: the claim came from this observer and was not changed on the way. `false` for firmware that does not sign. From 2.3.1. |
+| `claim.foreign` | True for a [foreign observer](#foreign-observers). Its `targets` then all have `role` `unassigned`, `acceptsRequests` is `false`, and `slots` only counts `used` and `own`. From 2.3.1. |
+| `claim.pollHost` | The host of the claim's `poll_url`: the server the observer says it follows. `null` when its firmware does not send one. From 2.3.1. |
 | `claim.pollIntervalMinutes` | How often the observer polls each repeater, in minutes, from the claim's `poll_interval`. `null` when its firmware does not report it. From 2.3.1; an older server leaves the field out. |
 | `claim.slots` | `max` is the most repeaters this observer holds: the claim's `max_slots`, or 8 when its firmware does not report one (always 8 before 2.3.1). `used` is how many the claim lists, split into `own` (set up by the observer's owner) and `requested`. `free` is how many more requested repeaters Beacon could hand it now: the free seats the claim reported, never more than `max` minus `used`, less any seats Beacon has handed out that the claim does not list yet. It is `0` when the claim is not live or does not accept requests. `used` plus `free` can be less than `max`. |
 | `readings24h` | Readings Beacon received from this observer in the last 24 hours, trusted or not. |
+| `foreignReadings24h` | How many of those were stored as foreign. An observer that sends readings and no claim, as one in the firmware's local mode does, has these and a `null` `claim`. From 2.3.1. |
 | `targets` | One entry for each repeater in the claim. Assigned ones first in rank order, then the rest; within a tie by name, with unnamed ones last. An empty array when there are none. |
 
 Each target:
@@ -682,6 +697,10 @@ edges spanning more than 180 degrees are rejected.
 | `GET /observers/{observerId}/telemetry?range=24h&interval=1h` | Telemetry history. `interval` is `1h` (default), `6h` or `24h`. `afterId` returns only newer points, with `interval=1h` only; `6h` and `24h` ignore it. |
 | `GET /observers/{observerId}/activity?range=24h&interval=15m` | What the observer heard, bucketed. |
 | `GET /observers/{observerId}/adverts` | Page of adverts the observer heard. Cursor is the observation ID. |
+
+An observer's `brokers` are the brokers it was seen on in the last 30 days, and the `broker` filter
+of `/observers` and `/observers/directory` matches only within those 30 days (both from 2.3.1; before,
+neither had a time limit). Take the filter's values from `GET /brokers/sources`.
 
 `/observers` pages by each observer's last-seen time, which the summary does not include. Since
 2.1.0 `nextCursor` is that time for the last row and is present whenever `hasMore` is true.
@@ -828,7 +847,8 @@ Channel keys come from the server config file and, optionally, MeshMapper.
 | `GET /regions/{regionId}` | One region with its IATAs. `400` for a non-numeric ID, `404` if unknown. |
 | `GET /scopes` | Array of scope names. Location filters narrow it to manual scopes configured for a matching region and imported scopes whose MeshMapper catalogue includes a matching IATA. |
 | `GET /scopes/{name}` | Scope detail (`%23bc` for `#bc`). |
-| `GET /brokers` | `[{ "name", "connected" }]` per MQTT broker. |
+| `GET /brokers` | `[{ "name", "connected" }]` per MQTT connection the server has (`mqtt1`, `mqtt2`). |
+| `GET /brokers/sources` | `[{ "name" }]`: the brokers any observer was seen on in the last 30 days, by name. These are the values for the `broker` filter of the observer lists. Behind a [rebroadcaster](configuration.md#behind-a-rebroadcaster) they are the source brokers, which `GET /brokers` does not list. From 2.3.1. |
 
 Regions, IATA names and scopes are managed in the server config file (or imported from MeshMapper), not through the API.
 
@@ -1221,7 +1241,7 @@ These are separate from the operator records at `/admin/accounts`.
 
 A session is the `beacon_session` cookie or `Authorization: Bearer <token>`. A request that sends a
 bearer header never falls back to the cookie. The cookie is `HttpOnly`, `SameSite=Lax`, `Path=/`, and
-`Secure` unless the `accounts.public_url` is `http://localhost...` or `http://127.0.0.1...`.
+`Secure` unless the server's [public address](configuration.md#user-accounts) is `http://localhost...` or `http://127.0.0.1...`.
 
 Rules for every route here:
 
@@ -1230,7 +1250,7 @@ Rules for every route here:
 - Answers carry `Cache-Control: no-store`. On a read-only server every write answers `503` with code
   `read_only`.
 - **Forgery check.** A `POST`, `PUT`, `PATCH` or `DELETE` authenticated by the cookie must send
-  `X-Beacon-CSRF: 1`, and an `Origin` header, if there is one, must be the origin of `public_url` or
+  `X-Beacon-CSRF: 1`, and an `Origin` header, if there is one, must be the origin of the public address or
   one of `cors.allowed_origins` (`*` never counts), else `403 csrf_rejected`. Bearer requests and
   signed-out requests skip it.
 - A web client on another origin needs `cors.allowed_methods`, `cors.allowed_headers` (with
@@ -1303,7 +1323,7 @@ Notes:
   checks for 15 minutes: `429 too_many_attempts` with `Retry-After`. A password reset clears it.
 - **Reset confirm** ends every session of the user. A password the policy refuses does not use up the
   link.
-- **Links** in mail are `<public_url>/?view=verify#token=...` and `<public_url>/?view=reset#token=...`
+- **Links** in mail are `<public address>/?view=verify#token=...` and `<public address>/?view=reset#token=...`
   (an email-change link is a verify link). The token is in the URL fragment so that a browser never
   sends it to a server and no proxy or access log sees it. The web app also still accepts
   `?token=...`, for links mailed before the change. Verify and email-change links last 24 hours,
@@ -1327,8 +1347,8 @@ Notes:
   `confirmUsername` (their own username) instead of a password; a wrong one, or a `currentPassword`,
   is `422 invalid_input`.
 - **Portal mode.** `start` stores a state for 10 minutes against the `beacon_portal` cookie and
-  redirects to the portal; `callback` always redirects, to `<public_url><return>` with
-  `beacon_session` set, or to `<public_url>/?view=signin&error=portal` on any failure including a
+  redirects to the portal; `callback` always redirects, to `<public address><return>` with
+  `beacon_session` set, or to `<public address>/?view=signin&error=portal` on any failure including a
   cancel. Both answer `503 read_only` on a read-only server. In portal mode `register`, `verify`,
   `verify/resend`, `login`, `reset/request`, `reset/confirm`, `/me/password` and `/me/email` answer
   `404 portal_managed`.
@@ -1498,19 +1518,28 @@ for a live claim). The same `poller` object is in the create and update answers.
 
 ```
 POST /api/v1/me/telemetry-requests
-{ "nodeId": "uuid", "password": "optional" }
+{ "nodeId": "uuid", "password": "optional", "acknowledgeForeign": true }
 ```
 
 `password` is optional, 1 to 15 bytes with no zero byte, and must be a guest password, never an
 admin password. Absent, `null` or empty means the blank or hello login. Body at most 4 KiB. Answers
 `201` with the single request object.
 
+`acknowledgeForeign` is only needed when a [foreign observer](#foreign-observers) already checks
+the repeater (the node's polling view lists one under `foreign`). A request then has a second
+observer poll it, so the first attempt without the field answers `409 foreign_poller`; show the user
+that and send it again with `acknowledgeForeign: true` if they agree. Leave the field out otherwise:
+a server before 2.3.1 refuses a body with a field it does not know.
+
 ```
 PATCH /api/v1/me/telemetry-requests/{id}
 { "password": "new" }        or  { "password": null }   or  { "enabled": true }
+{ "enabled": true, "acknowledgeForeign": true }
 ```
 
-At least one field. `enabled` can only be `true`, and restarts a `disabled` request. On a
+At least one field. `enabled` can only be `true`, and restarts a `disabled` request. Restarting one
+for a repeater a foreign observer checks needs `acknowledgeForeign`, as creating one does, and
+answers `409 foreign_poller` without it. On a
 `login_failed` or `admin_stopped` request it changes nothing: only a new password restarts those,
 and they keep their status and reason code even while nobody hears the repeater. `null` removes the
 password (a blank or hello login); on an `admin_stopped` request it is refused with
@@ -1528,6 +1557,7 @@ DELETE /api/v1/me/telemetry-requests/{id}
 | Status | Code | When |
 |---|---|---|
 | 404 | `requests_disabled` | Requests are off. |
+| 409 | `foreign_poller` | A foreign observer already checks the repeater and `acknowledgeForeign` was not sent. From 2.3.1. |
 | 404 | `not_found` | Unknown node, or an unknown or foreign request id. |
 | 409 | `already_requested` | The user already has a request for this repeater (wins over the limit). |
 | 409 | `request_limit` | The user holds `limit` requests. |
@@ -1827,6 +1857,7 @@ not retained, and refreshes it about every 30 minutes. Each claim replaces the p
 {"v": 2, "origin": "Name", "origin_id": "<UPPER hex>", "timestamp": "2026-11-13T22:13:20Z",
  "plugin": "meshcore.observer_fw/<fw>", "policy_version": "a1b2", "community": true,
  "accepts_requests": true, "request_slots": 3, "max_slots": 8, "poll_interval": 60,
+ "poll_url": "beacon.example.org", "sig": "<128 hex>",
  "nodes": [{"node_id": "<lower hex>", "reply_hops": 0, "via": null, "key": "own", "snr": 6.5,
             "state": "ok", "misses": 2,
             "last_attempt": "2026-11-13T22:11:40Z", "last_ok": "2026-11-13T22:12:30Z"}]}
@@ -1853,6 +1884,8 @@ not retained, and refreshes it about every 30 minutes. Each claim replaces the p
   it the limit is 8. `poll_interval` is how often the observer polls each repeater, in minutes;
   zero or a negative number counts as absent. Both are absent from firmware that does not report
   them.
+- `poll_url` and `sig` are read from 2.3.1; an older server ignores them. See
+  [Claim signature](#claim-signature).
 - `accepts_requests`, `request_slots`, `requested`, `state`, `misses`, `last_attempt` and
   `last_ok` are absent from claims sent by clients without request support. Those still send
   `"v": 2`; there is no v1 claim.
@@ -1867,6 +1900,93 @@ not retained, and refreshes it about every 30 minutes. Each claim replaces the p
 - The whole claim is also dropped when it is over 16384 bytes, `v` is not `2`, a node's
   `reply_hops` is not `0` or `1`, its `snr` is not a finite number, or its `last_attempt` or
   `last_ok` is not a valid time.
+
+### Claim signature
+
+Observer firmware that knows its server sends two more fields in a claim: `poll_url`, the host of
+the server it takes its policy from (lowercase, with a port when it has one, for example
+`beacon.example.org` or `beacon.example.org:8443`), and `sig`, an Ed25519 signature made with the
+observer's own key, as 128 hex characters. The signed message is one line built from the claim's
+fields:
+
+```text
+corescope-claim/v1|<origin_id>|<poll_url>|<timestamp>|<community>|<accepts_requests>|<request_slots>|<max_slots>|<targets>
+```
+
+- `origin_id` in lowercase hex; `poll_url` and `timestamp` exactly as sent; the two booleans as
+  `true` or `false`; the two counts as plain integers.
+- `targets` is each node as `<node_id>:<state>:<misses>:<requested>`, with `node_id` in lowercase
+  hex and `requested` as `1` or `0`, sorted and joined with commas. No nodes gives an empty string.
+- Because it is built from fields, a claim that a relay re-encodes or reorders still verifies.
+  Everything else in the claim (`policy_version`, `poll_interval`, each node's `key`, `snr`,
+  `last_attempt`, `last_ok`, `reply_hops`, `via`) is outside the signature.
+
+From 2.3.1 Beacon checks it, whatever `polling.foreign_claims` is set to:
+
+- A claim with neither field is unsigned. It is handled as before.
+- A claim with `sig` that does not verify is dropped. So is one with only one of the two fields,
+  either of them `null`, a `poll_url` that is not a host, a `sig` that is not 128 hex characters, a
+  missing `request_slots`, `max_slots` or node `misses`, or the same node listed twice.
+- A signature proves the claim came from the observer and names that server. It does not prove the
+  server accepted the observer.
+
+### Foreign observers
+
+A claim or reading can reach a server the observer does not follow: two servers that read the same
+broker, a [rebroadcaster](configuration.md#behind-a-rebroadcaster) that forwards from many, or an
+observer in the firmware's local mode that follows none. With `polling.foreign_claims: off`, the
+default, the server takes every claim as its own, as it always has. With `check` it decides for
+each claim, in this order:
+
+1. **A signed claim** is the server's own when the host of its `poll_url` is the server's `DOMAIN`
+   (ports are not compared). Naming any other host makes it foreign. A signed claim whose
+   `timestamp` is more than 65 minutes old is dropped.
+2. **An unsigned claim** has no `poll_url`, so it goes by the broker it arrived on, which only a
+   rebroadcaster reports (`source-host`). It is the server's own when that host is in
+   `polling.mqtt_hosts`, and foreign when it is another host.
+3. **An unsigned claim with no `source-host`** cannot be placed and is dropped. So is an unsigned
+   claim from an observer whose stored claim is signed and under 65 minutes old: an observer that
+   signs does not stop, so the fields were taken off on the way.
+
+A dropped claim is logged as a warning, at most once every 10 minutes for each observer.
+
+A foreign observer:
+
+- is never a poller or a standby, gets an empty owners answer, and is never given a requested
+  repeater. Nothing its claim reports (state, misses, admin stop) is acted on.
+- has its readings stored and marked foreign. Each is trusted, and so shown, when Beacon has heard
+  that observer receive the repeater's zero-hop adverts within `polling.evidence_window`: the same
+  evidence an election counts. With `polling.authority: approved` the observer must also be
+  approved, as a poller must.
+- never moves a repeater's `latest_ts` in the owners answer, so its readings do not hold this
+  server's own poller back. A repeater checked by both is polled by both.
+
+Other rules:
+
+- **A reading with no claim behind it** is stored as foreign instead of being dropped. That covers an
+  observer in local mode, which sends readings and no claim, and an observer of this server whose
+  claim has lapsed. The exception is an observer the server has assigned the repeater: a requested
+  repeater is assigned before the device's claim names it, and a reading it sends meanwhile is its
+  own. The 5 minute spacing and the 120 an hour limit apply as to any reading.
+- **The same unsigned claim by two brokers** is the server's own if either copy arrived on one of
+  `polling.mqtt_hosts`, whichever came first.
+- **Order and spacing hold across both kinds.** A claim is taken only when it is newer than the one
+  the observer has stored, own or foreign, so a copy that arrives late cannot undo a newer claim.
+  The 30 second spacing between claims counts both kinds too.
+- **Changing sides.** An observer whose claim turns foreign leaves every line-up in the same step,
+  including a requested repeater its claim did not name yet; those repeaters are elected again and
+  their requests go to another observer or back to waiting. A later claim of the server's own puts
+  it back.
+- **Turning `check` on, or changing `DOMAIN` or `polling.mqtt_hosts` with it on.** Claims already
+  stored were never placed under the new settings, so the server drops them at startup, before it
+  answers any observer. Each observer is placed again by its next claim, at most 30 minutes later.
+  Until then its repeaters have no poller here and its readings are stored as foreign.
+- Without `MQTT_BROKER_n_REBROADCAST` on any broker there is no `source-host`, so every unsigned
+  claim is dropped. Startup logs a warning for that.
+- `check` needs `DOMAIN` in the server's environment and stops startup without it.
+
+This is not the `possiblyForeign` flag on a repeater, which is about a position outside the
+configured borders (see [Foreign repeater indication](#foreign-repeater-indication)).
 
 ### Reading message
 
@@ -1905,7 +2025,9 @@ malformed reading (no `node_id`, an unknown `method`, a missing or unreadable `s
   64-bit for the large ones) is stored as absent, never wrapped.
 - A reading is stored only when `origin_id` equals the topic key, the observer has a live claim
   listing `node_id`, the observer is not blocked, and `sampled_at` is not more than a minute in
-  the future or more than 2 hours old. Other readings in the message are skipped one by one.
+  the future or more than 2 hours old. Other readings in the message are skipped one by one. With
+  `polling.foreign_claims: check` a reading needs no claim: one without is stored as foreign (see
+  [Foreign observers](#foreign-observers)).
 - `packet_hash` lets Beacon count how many other observers heard the repeater's reply. It is
   never required. It must be 16 hex characters (8 bytes); any other value is ignored and the
   reading is kept without it.

@@ -66,7 +66,7 @@ Beacon refuses to run with a setting it cannot honour. The message names the key
 | `log level must be debug, info, warn or error` | Check `log.level` and `LOG_LEVEL`. `log format must be text or json` is the same for format. |
 | `auth.api_key / BEACON_API_KEY must be at least 16 characters` | Use a longer key, with no whitespace inside it. |
 | `invalid polling configuration`, for example `polling.mqtt_hosts: required when polling.enabled is true` | Fix the key the error names. See [Repeater polling](configuration.md#repeater-polling). |
-| `invalid accounts configuration`, for example `mail.host: required when accounts.mode is local` or `accounts.public_url: required when accounts.mode is local` | Fix the key the error names. See [User accounts](configuration.md#user-accounts). |
+| `invalid accounts configuration`, for example `mail.host: required when accounts.mode is local` or `DOMAIN: required when accounts.mode is local` | Fix the key the error names. See [User accounts](configuration.md#user-accounts). |
 | `accounts.smtp has moved: put those settings in a top-level mail block` | Move the block. It stops startup even with `accounts.mode: off`. |
 | `invalid alerts configuration`, for example `alerts.push.id: required when alerts.push.enabled is true` | Fix the key the error names. See [Alerts](alerts.md#turn-them-on). |
 | `alerts.delivery has been replaced: set alerts.email.enabled and alerts.push.enabled instead` | Replace the old key with the two switches. |
