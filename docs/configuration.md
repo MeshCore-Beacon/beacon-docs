@@ -354,8 +354,8 @@ broker that observers publish to directly; nothing about that connection changes
   that does not fit is ignored. If a property appears twice the first one counts.
 - Only the rebroadcaster should be able to publish to that broker. Anyone who can publish to it can
   set the properties.
-- One server process accepts at most 256 different `source-broker` names. Past that, new names are
-  recorded under the connection's own name and an error is logged once.
+- Each rebroadcaster connection accepts at most 256 different `source-broker` names. Past that, new
+  names are recorded under the connection's own name and an error is logged once for that connection.
 
 ## Repeater polling
 
@@ -378,10 +378,11 @@ the key.
 | `evidence_window` | `168h` | `24h` to `720h` | How far back a repeater's zero-hop adverts count as advert evidence that an observer hears it. Adverts older than `packets.retention` are gone, so a longer window adds nothing. Raise both if your repeaters advert less than weekly. |
 | `requests_per_user` | `6` | 0 to 20 | How many [telemetry requests](telemetry-requests.md) one user may hold. `0` turns requests off. |
 | `offline_disable_days` | `7` | 1 to 365 | Days no observer hears a repeater before its requests are turned off. |
-| `foreign_claims` | `off` | `off` or `check` | Whether claims can come from observers this server does not manage. `off`: every claim is taken as this server's own. `check`: see [Foreign observers](repeater-polling.md#foreign-observers). Needs `DOMAIN`. |
+| `foreign_claims` | `off` | `off` or `check` | Whether claims can come from observers this server does not manage. `off`: every claim is taken as this server's own. `check`: see [Foreign observers](repeater-polling.md#foreign-observers). Needs `DOMAIN`, and that is checked even while `enabled` is `false`. |
 | `request_observers` | `all` | `all` or `approved` | Which observers may be handed a requested repeater and its guest password. `all`: any observer with advert evidence for the repeater. `approved`: only observers you approved. Advert evidence is required in both modes. Set `approved` if you want to vet observers first. See [Approve observers](telemetry-requests.md#approve-observers). |
 
-The number of repeaters one observer polls is not a setting: the firmware holds 8. See
+The number of repeaters one observer polls is not a server setting. Each observer reports its own
+limit (`max_slots`), 8 unless changed on the device, and Beacon believes at most 32. See
 [Fixed limits](repeater-polling.md#fixed-limits).
 
 Telemetry requests also need accounts on and `BEACON_SECRET_KEY`; see
@@ -432,6 +433,7 @@ moved.
 | `mail.username` | empty | Empty means no authentication. |
 | `mail.from` | none | Required with `local`. One address, for example `"Beacon <no-reply@example.org>"`. |
 | `mail.starttls` | `true` | When true the send fails unless the server offers STARTTLS. |
+| `mail.tls_skip_verify` | `false` | `true` accepts a certificate that cannot be verified (self-signed, private CA). Encrypted, but the server is not checked. See [User accounts](accounts.md#turn-them-on). |
 
 The SMTP password is `BEACON_SMTP_PASSWORD` in the environment, never in the file.
 

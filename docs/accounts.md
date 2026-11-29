@@ -32,8 +32,8 @@ accounts:
   registration: open
 ```
 
-The server also needs to know its public address, for the links it mails. It takes it from the
-environment: `https://` and `WEB_DOMAIN`, or `DOMAIN` when the web app and the API share a host.
+The server also needs to know its public address, for the links it mails. It builds it from the
+environment: `https://` plus `WEB_DOMAIN`, or plus `DOMAIN` when `WEB_DOMAIN` is not set.
 The Docker stacks already set `DOMAIN` in `.env`. Outside them, set it yourself.
 
 Put the SMTP password in the environment, never in the file:
@@ -53,6 +53,7 @@ In the Docker stacks that is the `.env` of the host that runs the server. Then r
 | `mail.username` | empty | Empty means no authentication. When set, Beacon uses AUTH PLAIN, and the server must offer AUTH. |
 | `mail.from` | none | Required, one address, for example `"Beacon <no-reply@example.org>"`. |
 | `mail.starttls` | `true` | When true the send fails if the server does not offer STARTTLS; Beacon never falls back to plain text. Set `false` only for a trusted local relay. |
+| `mail.tls_skip_verify` | `false` | `true` accepts a mail server certificate that cannot be verified (self-signed, private CA, wrong name). The connection is still encrypted, but the server is not checked, so use it only for a mail server you run yourself on a network you trust. Applies to account mail and alert mail. Startup logs a warning while it is on. No effect with `starttls: false`. |
 
 `BEACON_SMTP_PASSWORD` is the only account secret that comes from the environment. A mistake in the
 block stops startup with an error naming the key. An `smtp` block left under `accounts` stops startup

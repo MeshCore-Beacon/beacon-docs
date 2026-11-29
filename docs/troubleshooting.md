@@ -71,6 +71,10 @@ Beacon refuses to run with a setting it cannot honour. The message names the key
 | `invalid alerts configuration`, for example `alerts.push.id: required when alerts.push.enabled is true` | Fix the key the error names. See [Alerts](alerts.md#turn-them-on). |
 | `alerts.delivery has been replaced: set alerts.email.enabled and alerts.push.enabled instead` | Replace the old key with the two switches. |
 | `invalid secret key` | `BEACON_SECRET_KEY` is set but not usable. See [Turn it on](telemetry-requests.md#turn-it-on). |
+| `DOMAIN: "..." is not a usable public address; use a plain host name`, or `DOMAIN: the public address must have no path, query, fragment or credentials` | With accounts on, `DOMAIN` (or `WEB_DOMAIN`) must be one host name, with an optional port. A Caddy address such as `:80`, or a list of hosts, does not work. |
+| `DOMAIN: required when polling.foreign_claims is check`, or `polling.foreign_claims must be off or check` | Set `DOMAIN` in the server's environment, or fix the key. This is checked even with `polling.enabled: false`. |
+| `invalid broker name`, with `MQTT_BROKER_1_NAME must be 1 to 64 characters of a-z, 0-9, underscore or hyphen` or `MQTT_BROKER_1_NAME and MQTT_BROKER_2_NAME must differ` | Fix the name in `.env`. |
+| `MQTT_BROKER_1_REBROADCAST must be true or false` | Set it to `true` or `false`, or remove it. |
 
 ## No packets are arriving
 

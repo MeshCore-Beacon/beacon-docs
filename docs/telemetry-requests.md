@@ -175,6 +175,12 @@ current option became active and within the last 4 hours (the default; it is fou
 even while the blank login works, so a request that is still being polled stays `active`. With no such
 reading the report counts.
 
+With `polling.foreign_claims: check`, a request for a repeater that a
+[foreign observer](repeater-polling.md#foreign-observers) already checks asks the user to confirm
+first, because it adds a second poll of that repeater. The same happens when a turned-off request
+for such a repeater is turned back on. In the API this is `409 foreign_poller` and
+`acknowledgeForeign`.
+
 ## Guest passwords only
 
 A guest password is shared with the volunteer observer that polls the repeater, so it must never be
