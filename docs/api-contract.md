@@ -592,7 +592,9 @@ The other side of [Node polling](#node-polling): what an observer that polls say
       "claimedSnr": 9.5,
       "evidenceSnr": 8.1,
       "evidenceCount": 14,
-      "latestReadingAt": 1795799000000
+      "latestReadingAt": 1795799000000,
+      "latestReadingRssi": -87,
+      "latestReadingSigned": true
     }
   ]
 }
@@ -627,6 +629,8 @@ Each target:
 | `claimedSnr` | The SNR the observer reports for the repeater, or `null`. |
 | `evidenceSnr`, `evidenceCount` | Zero-hop adverts of the repeater that Beacon saw through this observer within `polling.evidence_window` (7 days by default) before the last election: their mean SNR and how many. `null` and `0` for an unassigned repeater or one with no such adverts. |
 | `latestReadingAt` | `sampledAt` of the newest reading this observer delivered for the repeater, trusted or not. `null` when it has delivered none. |
+| `latestReadingRssi` | How strongly the observer heard the repeater's reply for that reading, in dBm. `null` when there is no reading or its firmware does not report it. From 2.3.1. |
+| `latestReadingSigned` | `true` when that reading carried the observer's signature and it checked out (see [Reading signature](#reading-signature)). From 2.3.1. |
 
 #### MeshMapper repeater details
 
@@ -2034,8 +2038,8 @@ malformed reading (no `node_id`, an unknown `method`, a missing or unreadable `s
   never required. It must be 16 hex characters (8 bytes); any other value is ignored and the
   reading is kept without it.
 - `rssi` is the signal strength of the repeater's reply at the observer, a whole number in dBm
-  (from 2.3.1). Beacon stores it when it is between -200 and 0 and ignores any other value. It is
-  not returned by the API yet.
+  (from 2.3.1). Beacon stores it when it is between -200 and 0 and ignores any other value. The
+  poller view returns the newest one as `latestReadingRssi`.
 
 #### Reading signature
 
