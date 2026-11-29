@@ -276,7 +276,7 @@ GET /api/v1/packets/{packetHash}
 | `firstHeardAt`, `lastHeardAt` | number | Epoch ms |
 | `firstToLastMs` | number | Spread between first and last observation |
 | `observationCount` | number | Observations across all observers |
-| `brokers` | array of strings | The MQTT brokers the packet arrived through, by name. Behind a [rebroadcaster](configuration.md#behind-a-rebroadcaster) these are the brokers it was first published to; otherwise the server's own connections (`mqtt1`, `mqtt2`). Empty for a packet stored before 2.3.1. A broker that delivers the packet after the first can take one presence flush (a few seconds) to appear. From 2.3.1; an older server leaves the field out. |
+| `brokers` | array of strings | The MQTT brokers the packet arrived through, by name. Behind a [rebroadcaster](configuration.md#behind-a-rebroadcaster) these are the brokers it was first published to; otherwise the server's own connections (`mqtt1` and `mqtt2`, or the names the operator gave them). Empty for a packet stored before 2.3.1. A broker that delivers the packet after the first can take one presence flush (a few seconds) to appear. From 2.3.1; an older server leaves the field out. |
 | `resolvedRoute` | array | TRACE only: the probed route, resolved hop by hop |
 | `observations` | array | One entry per observer hearing |
 
@@ -847,7 +847,7 @@ Channel keys come from the server config file and, optionally, MeshMapper.
 | `GET /regions/{regionId}` | One region with its IATAs. `400` for a non-numeric ID, `404` if unknown. |
 | `GET /scopes` | Array of scope names. Location filters narrow it to manual scopes configured for a matching region and imported scopes whose MeshMapper catalogue includes a matching IATA. |
 | `GET /scopes/{name}` | Scope detail (`%23bc` for `#bc`). |
-| `GET /brokers` | `[{ "name", "connected" }]` per MQTT connection the server has (`mqtt1`, `mqtt2`). |
+| `GET /brokers` | `[{ "name", "connected" }]` per MQTT connection the server has: `mqtt1` and `mqtt2`, or the names set with `MQTT_BROKER_n_NAME`. |
 | `GET /brokers/sources` | `[{ "name" }]`: the brokers any observer was seen on in the last 30 days, by name. These are the values for the `broker` filter of the observer lists. Behind a [rebroadcaster](configuration.md#behind-a-rebroadcaster) they are the source brokers, which `GET /brokers` does not list. From 2.3.1. |
 
 Regions, IATA names and scopes are managed in the server config file (or imported from MeshMapper), not through the API.

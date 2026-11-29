@@ -22,6 +22,7 @@ to open).
 | `MQTT_BROKER_1_USERNAME` | unset | Subscriber username for broker 1. See [Getting packets in](getting-packets-in.md) for the account type you need. |
 | `MQTT_BROKER_1_PASSWORD` | unset | Subscriber password for broker 1. |
 | `MQTT_BROKER_2_URL`, `_USERNAME`, `_PASSWORD` | unset | The same for an optional second broker. A packet heard through both brokers is stored once. |
+| `MQTT_BROKER_1_NAME`, `MQTT_BROKER_2_NAME` | `mqtt1`, `mqtt2` | The name each broker is stored and shown under: on a packet's brokers, an observer's brokers, the broker filter and `GET /brokers`. 1 to 64 characters of `a-z`, `0-9`, `_` or `-`; the two must differ. Anything else stops startup. Data received before a change keeps its old name: a packet for good, an observer's broker list until the old name is 30 days unseen. |
 | `MQTT_BROKER_1_REBROADCAST`, `MQTT_BROKER_2_REBROADCAST` | unset | `true` when that broker is a rebroadcaster. Beacon then connects to it with MQTT 5 and reads the source of each message. Anything but `true` or `false` stops startup. See [Behind a rebroadcaster](#behind-a-rebroadcaster). |
 | `DOMAIN` | unset | The host observers and browsers reach the server at. The Docker stacks already set it for Caddy; the server reads the same value. Needed for [user accounts](#user-accounts) and for `polling.foreign_claims: check`. A scheme or trailing slash left on it is dropped. |
 | `WEB_DOMAIN` | unset | The web app's host when it is not `DOMAIN` (deployment type 2). Used for the links in mail. |
@@ -346,7 +347,7 @@ broker that observers publish to directly; nothing about that connection changes
   | `source-host` | The host the message arrived on, lowercase, no port. For example `mqtt.example.net`. |
 
 - `source-broker` becomes the broker name shown for packets and observers, in place of this
-  connection's own name (`mqtt1`, `mqtt2`). `source-host` is what
+  connection's own name (`mqtt1`, `mqtt2`, or its `MQTT_BROKER_n_NAME`). `source-host` is what
   [`polling.foreign_claims: check`](#repeater-polling) compares with `polling.mqtt_hosts` for a
   claim from older observer firmware.
 - A message without the properties is still accepted and shows the connection's own name. A value
