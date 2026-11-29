@@ -240,6 +240,13 @@ readings it left out. See the [API contract](api-contract.md#node-telemetry).
 
 A Poller tag means a stored claim exists for that observer, whether or not it is assigned a repeater. The hourly cleanup removes a claim about a day after the last one received, and the tag goes with it. Claims from a blocked observer are not stored. An observer blocked after claiming keeps the tag until its claim is cleaned up. With polling off no new claims are stored, so existing tags clear within about a day. The API carries it as `isPoller` on nodes, and `GET /nodes` takes `poller=true|false`.
 
+An observer that sends readings and no claim, as the firmware's local mode does, has the Poller tag
+marked Local (`isLocalPoller` in the API, from server 2.3.3). It keeps the tag while one of its
+readings arrived in the last 24 hours, and its Poller view lists the repeaters those readings were
+for. It has no slots or login state to show, because those come from a claim. When a claim arrives
+from it, it becomes one of your own pollers or a foreign one instead. This needs
+`polling.foreign_claims: check`, since a reading with no claim behind it is only stored then.
+
 An observer whose claim is foreign has the Poller tag marked Foreign (`isForeignPoller` in the API). A
 repeater's telemetry is labelled as a foreign source when all of its readings came from foreign
 observers, and as including foreign readings when some did.
