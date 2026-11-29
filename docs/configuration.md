@@ -338,6 +338,8 @@ broker that observers publish to directly; nothing about that connection changes
 - With it set, Beacon connects to that broker with MQTT 5, the only version that carries the tags.
   A broker that refuses MQTT 5 is logged as an error and retried. Beacon does not fall back to the
   older protocol, because it would then lose the source of every message without saying so.
+- Over `ws://` or `wss://` this needs server 2.3.2 or later. Server 2.3.1 connects and is then
+  dropped by mosquitto 2.1 on subscribe, every 5 seconds, and ingests nothing.
 - The rebroadcaster must leave topic and payload unchanged and set two MQTT 5 user properties on
   every message it forwards:
 
