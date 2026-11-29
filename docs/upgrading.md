@@ -172,11 +172,12 @@ if accounts are on:
 - Local development on `localhost` or `127.0.0.1` still gets a plain `http` address:
   `DOMAIN=localhost:5173`.
 
-Migrations `090` to `093` run at startup. `091` adds one column to `packets` and `092` one to
+Migrations `090` to `094` run at startup. `091` adds one column to `packets` and `092` one to
 `repeater_readings`, both with a constant default, so neither rewrites its table; the rest of `092`
 is new, empty tables and three small columns on `polling_claims`. `093` builds a partial index on
 `repeater_readings` with `CONCURRENTLY`; it covers foreign readings only, so on an upgrade it is
-empty and builds at once.
+empty and builds at once. `094` adds two more columns to `repeater_readings`, again without a
+rewrite.
 
 Three changes apply to every server, with no setting:
 
@@ -184,8 +185,8 @@ Three changes apply to every server, with no setting:
   upgrade have an empty list.
 - An observer's broker list, and the broker filter of the observer lists, only cover the last 30
   days. A broker an observer stopped using drops off after that.
-- A polling claim that carries a signature is checked, and dropped when the signature is wrong. Only
-  current observer firmware signs.
+- A polling claim or reading that carries a signature is checked, and dropped when the signature is
+  wrong. Only current observer firmware signs.
 
 Two new settings are off unless you set them:
 

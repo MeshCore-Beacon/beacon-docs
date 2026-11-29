@@ -1926,9 +1926,9 @@ From 2.3.1 Beacon checks it, whatever `polling.foreign_claims` is set to:
 - A claim with neither field is unsigned. It is handled as before.
 - A claim with `sig` that does not verify is dropped. So is one with only one of the two fields,
   either of them `null`, a `poll_url` that is not a host, a `sig` that is not 128 hex characters, a
-  missing `request_slots`, `max_slots` or node `misses`, the same node listed twice, or a node
-  `state` that is not 1 to 32 lowercase letters or underscores. The last keeps the separators out of
-  a field, so the signed line can be read only one way.
+  missing `request_slots`, `max_slots` or node `misses`, the same node listed twice, a node
+  `state` that is not 1 to 32 lowercase letters or underscores, or any key named twice in the JSON.
+  The state rule keeps the separators out of a field, so the signed line can be read only one way.
 - A signature proves the claim came from the observer and names that server. It does not prove the
   server accepted the observer.
 
@@ -2002,7 +2002,7 @@ malformed reading (no `node_id`, an unknown `method`, a missing or unreadable `s
 {"v":2,"origin":"Name","origin_id":"<UPPER hex>","timestamp":"2026-11-13T22:13:23Z",
  "plugin":"meshcore.observer_fw/<fw>","readings":[{"node_id":"<lower hex>","battery_mv":4038,
  "source":"poll","reply_hops":0,"method":"status","sampled_at":"2026-11-13T22:13:20Z","snr":6.5,
- "stats":{"uptime_secs":788089,"noise_floor":-116,"last_rssi":-114,"last_snr":1.25,"tx_queue":0,
+ "rssi":-101,"stats":{"uptime_secs":788089,"noise_floor":-116,"last_rssi":-114,"last_snr":1.25,"tx_queue":0,
  "packets_recv":81234,"packets_sent":20276,"recv_flood":76198,"recv_direct":5012,
  "sent_flood":19211,"sent_direct":1065,"tx_air_secs":18301,"rx_air_secs":73835,
  "flood_dups":56298,"direct_dups":36,"recv_errors":28074,"err_events":2},
@@ -2033,6 +2033,36 @@ malformed reading (no `node_id`, an unknown `method`, a missing or unreadable `s
 - `packet_hash` lets Beacon count how many other observers heard the repeater's reply. It is
   never required. It must be 16 hex characters (8 bytes); any other value is ignored and the
   reading is kept without it.
+- `rssi` is the signal strength of the repeater's reply at the observer, a whole number in dBm
+  (from 2.3.1). Beacon stores it when it is between -200 and 0 and ignores any other value. It is
+  not returned by the API yet.
+
+#### Reading signature
+
+Observer firmware that signs its claims also signs each reading message: a top-level `sig`, an
+Ed25519 signature made with the observer's own key, as 128 hex characters. A signed message holds
+exactly one reading. The signed message is one line built from the fields:
+
+```text
+corescope-reading/v1|<v>|<origin_id>|<timestamp>|<node_id>|<method>|<sampled_at>|<battery_mv>|<temperature_c>|<snr>|<rssi>|<reply_hops>|<tag>|<packet_hash>|<lpp>|<stats>
+```
+
+- `origin_id`, `node_id`, `packet_hash` and `lpp` in lowercase hex; `timestamp` and `sampled_at`
+  exactly as sent, in the form `2026-11-13T22:13:20.000000+00:00`.
+- Numbers as plain integers: `temperature_c` and `snr` times 10, the rest as sent.
+- `stats` is each field as `<name>=<value>`, sorted by name and joined with commas, with `last_snr`
+  times 100.
+- A field the reading does not carry is an empty string. `origin`, `plugin` and `source` are
+  outside the signature.
+
+From 2.3.1 Beacon checks it:
+
+- A message with no `sig` is unsigned. It is handled as before.
+- A message with `sig` that does not verify is dropped and logged as a warning. So is one with more
+  or fewer than one reading, a `sig` that is `null` or not 128 hex characters, a time in another
+  form, a `temperature_c` or `snr` finer than one decimal, a `last_snr` finer than two, a `stats`
+  field not in the list above, a v1 message with no `battery_mv`, a `null` in a signed field, or
+  any key named twice in the JSON.
 
 ---
 
