@@ -113,7 +113,7 @@ clients can translate it. The codes are listed in the [API contract](api-contrac
 ## Email
 
 One message per user for each evaluation pass: subject "Beacon: 1 alert" or "Beacon: n alerts",
-one plain sentence per alert, and a link to `<public_url>/?tab=Atlas`. The alert sender sends it
+one plain sentence per alert, and a link to `<public address>/?tab=Atlas`. The alert sender sends it
 directly, not through the account mail queue, with a 30 second timeout for each message. A notice
 counts as mailed only once the SMTP server accepted it, and a mail that went out is never sent again,
 even when the push of the same notice is retried. A failed send is retried on the email channel's

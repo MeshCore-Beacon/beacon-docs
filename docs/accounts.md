@@ -29,9 +29,12 @@ mail:
 
 accounts:
   mode: local
-  public_url: https://beacon.example.org
   registration: open
 ```
+
+The server also needs to know its public address, for the links it mails. It builds it from the
+environment: `https://` plus `WEB_DOMAIN`, or plus `DOMAIN` when `WEB_DOMAIN` is not set.
+The Docker stacks already set `DOMAIN` in `.env`. Outside them, set it yourself.
 
 Put the SMTP password in the environment, never in the file:
 
@@ -44,13 +47,13 @@ In the Docker stacks that is the `.env` of the host that runs the server. Then r
 | Key | Default | What it does |
 |---|---|---|
 | `mode` | `off` | `off` or `local` (`portal` is for the project's own instance, see [Configuration](configuration.md#user-accounts)). Anything else stops startup. The rest of the block is not checked while this is `off`. |
-| `public_url` | none | Required when `mode` is `local`. The address people use for the web app: `http` or `https`, no path, query, fragment or credentials. Plain `http` is allowed only for `localhost` and `127.0.0.1`. Every link in a mail is built from it, never from a request header. |
 | `registration` | `open` | `open` or `closed`. When closed, `POST /auth/register` answers `403 registration_closed` and `features.registration` is `false`. People who already have an account keep signing in. |
 | `mail.host` | none | Required. |
 | `mail.port` | `587` | 1 to 65535. |
 | `mail.username` | empty | Empty means no authentication. When set, Beacon uses AUTH PLAIN, and the server must offer AUTH. |
 | `mail.from` | none | Required, one address, for example `"Beacon <no-reply@example.org>"`. |
 | `mail.starttls` | `true` | When true the send fails if the server does not offer STARTTLS; Beacon never falls back to plain text. Set `false` only for a trusted local relay. |
+| `mail.tls_skip_verify` | `false` | `true` accepts a mail server certificate that cannot be verified (self-signed, private CA, wrong name). The connection is still encrypted, but the server is not checked, so use it only for a mail server you run yourself on a network you trust. Applies to account mail and alert mail. Startup logs a warning while it is on. No effect with `starttls: false`. |
 
 `BEACON_SMTP_PASSWORD` is the only account secret that comes from the environment. A mistake in the
 block stops startup with an error naming the key. An `smtp` block left under `accounts` stops startup
@@ -68,11 +71,12 @@ this). Unset, blank or `BEACON` gives `Beacon`. When `mail.from` is a bare addre
 sender's display name; an explicit display name in `mail.from` is kept as it is. Alert mail uses the same
 name in its subject.
 
-The mailed links are `<public_url>/?view=verify#token=...` and `<public_url>/?view=reset#token=...`
+The mailed links are `<public address>/?view=verify#token=...` and `<public address>/?view=reset#token=...`
 (an email-change link is a verify link). The token is in the URL fragment, which a browser never
 sends to a server, so no proxy or access log sees a live token. Links mailed before this change used
-`?token=...` and Beacon Web still accepts them. The links open the web app, so `public_url` must be
-where Beacon Web is served.
+`?token=...` and Beacon Web still accepts them. The links open the web app, so the public address
+must be where Beacon Web is served: set `WEB_DOMAIN` when that is not `DOMAIN`. Every link is built
+from it, never from a request header. Plain `http` is used only for `localhost` and `127.0.0.1`.
 
 On a read-only server (`server.read_only`) every account write answers `503 read_only`, sign-in
 included. The hourly cleanup and the operator user routes are off.
@@ -80,7 +84,7 @@ included. The hourly cleanup and the operator user routes are off.
 ## Same site, and a web app on another origin
 
 The session cookie is `beacon_session`. It is `HttpOnly`, `SameSite=Lax`, `Path=/`, has no `Domain`
-and is `Secure` unless `public_url` is `http://localhost...` or `http://127.0.0.1...`. A browser sends
+and is `Secure` unless the public address is `http://localhost...` or `http://127.0.0.1...`. A browser sends
 it only to the host that set it, and `SameSite=Lax` means only from a page on the same site.
 
 - **Same origin** (deployment type 1: the web app at `/` and the API at `/api/*` on one host):

@@ -27,6 +27,10 @@ and an ESP32 verifies an RSA certificate chain much faster than an ECDSA one. Th
 for the Beacon site when observers poll repeaters, where it was measured, see
 [An RSA certificate for the devices](repeater-polling.md#an-rsa-certificate-for-the-devices).
 
+A broker can also be a rebroadcaster: one that forwards what other MeshCore brokers carry. Beacon
+reads it like any other, and with `MQTT_BROKER_n_REBROADCAST=true` it also learns which broker each
+message first arrived on. See [Behind a rebroadcaster](configuration.md#behind-a-rebroadcaster).
+
 ## The account Beacon needs
 
 The broker defines three subscriber roles:

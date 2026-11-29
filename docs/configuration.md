@@ -22,6 +22,10 @@ to open).
 | `MQTT_BROKER_1_USERNAME` | unset | Subscriber username for broker 1. See [Getting packets in](getting-packets-in.md) for the account type you need. |
 | `MQTT_BROKER_1_PASSWORD` | unset | Subscriber password for broker 1. |
 | `MQTT_BROKER_2_URL`, `_USERNAME`, `_PASSWORD` | unset | The same for an optional second broker. A packet heard through both brokers is stored once. |
+| `MQTT_BROKER_1_NAME`, `MQTT_BROKER_2_NAME` | `mqtt1`, `mqtt2` | The name each broker is stored and shown under: on a packet's brokers, an observer's brokers, the broker filter and `GET /brokers`. 1 to 64 characters of `a-z`, `0-9`, `_` or `-`; the two must differ. Anything else stops startup. Data received before a change keeps its old name: a packet for good, an observer's broker list until the old name is 30 days unseen. |
+| `MQTT_BROKER_1_REBROADCAST`, `MQTT_BROKER_2_REBROADCAST` | unset | `true` when that broker is a rebroadcaster. Beacon then connects to it with MQTT 5 and reads the source of each message. Anything but `true` or `false` stops startup. See [Behind a rebroadcaster](#behind-a-rebroadcaster). |
+| `DOMAIN` | unset | The host observers and browsers reach the server at. The Docker stacks already set it for Caddy; the server reads the same value. Needed for [user accounts](#user-accounts) and for `polling.foreign_claims: check`. A scheme or trailing slash left on it is dropped. |
+| `WEB_DOMAIN` | unset | The web app's host when it is not `DOMAIN` (deployment type 2). Used for the links in mail. |
 | `BEACON_API_KEY` | unset | Bearer key for `/api/v1/admin/*`. When set, even to an empty string, it replaces `auth.api_key` from the config file. See [Admin API key](#admin-api-key). |
 | `MESHMAPPER_API_KEY` | unset | Regional or grouped-region key for enabled MeshMapper imports. When set, even to an empty string, it replaces `meshmapper.api_key`. Missing keys leave imports unconfigured while Beacon keeps running. See [MeshMapper API key](#meshmapper-api-key). |
 | `BEACON_SECRET_KEY` | unset | 32 random bytes in base64. Seals the guest passwords of [telemetry requests](telemetry-requests.md). See [BEACON_SECRET_KEY](#beacon_secret_key). |
@@ -51,12 +55,13 @@ Visitors get the new values on their next page load. Any characters are fine in 
 
 ## Deployment variables
 
-These are read by `docker-compose.yml` and Caddy, not by Beacon itself.
+These are read by `docker-compose.yml` and Caddy. The server reads `DOMAIN` and `WEB_DOMAIN` too
+(see above); the rest it does not.
 
 | Variable | Used by | What it does |
 |---|---|---|
-| `DOMAIN` | Caddy, both deployments | The public hostname Caddy serves and requests a certificate for. |
-| `WEB_DOMAIN` | Caddy, type 2 server host only | The web frontend's hostname. Anything that is not `/api/*`, `/ws` or `/.well-known/beacon-push` is redirected there. |
+| `DOMAIN` | Caddy and the server, both deployments | The public hostname Caddy serves and requests a certificate for. |
+| `WEB_DOMAIN` | Caddy and the server, type 2 server host only | The web frontend's hostname. Anything that is not `/api/*`, `/ws` or `/.well-known/beacon-push` is redirected there. |
 | `BEACON_WEB_IMAGE` | type 2 web host | The image to run, for example `ghcr.io/meshcore-beacon/beacon-web:2.0`. Keep its `X.Y` equal to the server's. |
 | `POSTGRES_PASSWORD` | the `db` service | Set in `docker-compose.yml`, not `.env`. It must match the password inside `POSTGRES_DSN`. |
 
@@ -318,6 +323,40 @@ value out of range stops the server at startup with an error naming the key. The
 line `config: loaded` shows the values in force (`fillDuty`, `fillMinPause`,
 `fillPacketSitesSlice`, `fillCmiBatch`). See [Pacing the backfills](operations.md#pacing-the-backfills).
 
+## Behind a rebroadcaster
+
+A rebroadcaster is a broker that forwards messages from other MeshCore brokers and tags each one
+with the broker it originally came from:
+
+```text
+observers -> MeshCore broker -> rebroadcaster <- Beacon subscribes here
+```
+
+Set `MQTT_BROKER_1_REBROADCAST=true` (or `_2_`) for such a broker. Leave it unset for a MeshCore
+broker that observers publish to directly; nothing about that connection changes.
+
+- With it set, Beacon connects to that broker with MQTT 5, the only version that carries the tags.
+  A broker that refuses MQTT 5 is logged as an error and retried. Beacon does not fall back to the
+  older protocol, because it would then lose the source of every message without saying so.
+- The rebroadcaster must leave topic and payload unchanged and set two MQTT 5 user properties on
+  every message it forwards:
+
+  | Property | Value |
+  |---|---|
+  | `source-broker` | A short name for the source broker: `a-z`, `0-9`, `_` or `-`, up to 64 characters. For example `letsmesh`. |
+  | `source-host` | The host the message arrived on, lowercase, no port. For example `mqtt.example.net`. |
+
+- `source-broker` becomes the broker name shown for packets and observers, in place of this
+  connection's own name (`mqtt1`, `mqtt2`, or its `MQTT_BROKER_n_NAME`). `source-host` is what
+  [`polling.foreign_claims: check`](#repeater-polling) compares with `polling.mqtt_hosts` for a
+  claim from older observer firmware.
+- A message without the properties is still accepted and shows the connection's own name. A value
+  that does not fit is ignored. If a property appears twice the first one counts.
+- Only the rebroadcaster should be able to publish to that broker. Anyone who can publish to it can
+  set the properties.
+- Each rebroadcaster connection accepts at most 256 different `source-broker` names. Past that, new
+  names are recorded under the connection's own name and an error is logged once for that connection.
+
 ## Repeater polling
 
 The `polling` block turns on [Repeater polling](repeater-polling.md). It is off by default.
@@ -339,9 +378,11 @@ the key.
 | `evidence_window` | `168h` | `24h` to `720h` | How far back a repeater's zero-hop adverts count as advert evidence that an observer hears it. Adverts older than `packets.retention` are gone, so a longer window adds nothing. Raise both if your repeaters advert less than weekly. |
 | `requests_per_user` | `6` | 0 to 20 | How many [telemetry requests](telemetry-requests.md) one user may hold. `0` turns requests off. |
 | `offline_disable_days` | `7` | 1 to 365 | Days no observer hears a repeater before its requests are turned off. |
+| `foreign_claims` | `off` | `off` or `check` | Whether claims can come from observers this server does not manage. `off`: every claim is taken as this server's own. `check`: see [Foreign observers](repeater-polling.md#foreign-observers). Needs `DOMAIN`, and that is checked even while `enabled` is `false`. |
 | `request_observers` | `all` | `all` or `approved` | Which observers may be handed a requested repeater and its guest password. `all`: any observer with advert evidence for the repeater. `approved`: only observers you approved. Advert evidence is required in both modes. Set `approved` if you want to vet observers first. See [Approve observers](telemetry-requests.md#approve-observers). |
 
-The number of repeaters one observer polls is not a setting: the firmware holds 8. See
+The number of repeaters one observer polls is not a server setting. Each observer reports its own
+limit (`max_slots`), 8 unless changed on the device, and Beacon believes at most 32. See
 [Fixed limits](repeater-polling.md#fixed-limits).
 
 Telemetry requests also need accounts on and `BEACON_SECRET_KEY`; see
@@ -370,8 +411,13 @@ except a leftover `smtp` block, which always stops startup (it moved to the top-
 | Key | Default | What it does |
 |---|---|---|
 | `mode` | `off` | `off` or `local`. |
-| `public_url` | none | Required with `local`. The web app's address, `https` (plain `http` only for `localhost` and `127.0.0.1`), no path. Used for mailed links and the cookie's `Secure` flag. |
 | `registration` | `open` | `open` or `closed`. |
+
+Accounts need the server's public address, for the links in mail and the cookie's `Secure` flag. It
+is `https://` followed by `WEB_DOMAIN` from the environment, or `DOMAIN` when `WEB_DOMAIN` is not
+set (plain `http` for `localhost` and `127.0.0.1`). The Docker stacks already set `DOMAIN`. With
+neither set, `mode: local` stops startup with an error naming `DOMAIN`. The old `accounts.public_url`
+key is no longer read; a leftover one is ignored with a warning at startup.
 
 A third mode, `portal`, exists for the project's own MeshMapper instance. It is not supported for
 other deployments.
@@ -387,6 +433,7 @@ moved.
 | `mail.username` | empty | Empty means no authentication. |
 | `mail.from` | none | Required with `local`. One address, for example `"Beacon <no-reply@example.org>"`. |
 | `mail.starttls` | `true` | When true the send fails unless the server offers STARTTLS. |
+| `mail.tls_skip_verify` | `false` | `true` accepts a certificate that cannot be verified (self-signed, private CA). Encrypted, but the server is not checked. See [User accounts](accounts.md#turn-them-on). |
 
 The SMTP password is `BEACON_SMTP_PASSWORD` in the environment, never in the file.
 
@@ -398,7 +445,6 @@ mail:
 
 accounts:
   mode: local
-  public_url: https://beacon.example.org
 ```
 
 A web app on another origin than the API also needs `cors.allowed_methods`, `cors.allowed_headers`

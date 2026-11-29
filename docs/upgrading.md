@@ -154,6 +154,59 @@ shows how to check it. If you enforce the [fail2ban jails](../app_config/fail2ba
 add `protocol="tcp,udp"` to the ban action as shown there: the default bans TCP only, so a
 banned address could still reach the site over HTTP/3.
 
+## Upgrading to 2.3.1 from 2.3.0
+
+**`accounts.public_url` is removed.** The server now builds its public address from the environment:
+`https://` plus `WEB_DOMAIN`, or plus `DOMAIN` when `WEB_DOMAIN` is not set. Check this before you upgrade
+if accounts are on:
+
+- **Docker stacks:** `DOMAIN` is already in `.env`, so nothing is needed when it is the host people
+  open the web app at. On the split stack that host is `WEB_DOMAIN`, which the server host's `.env`
+  also has. Delete `public_url` from `config.yaml` when you like; a leftover one is ignored and
+  logs a warning at startup.
+- **If your `public_url` named a host** that is neither `DOMAIN` nor `WEB_DOMAIN`, the links in
+  verification, reset and alert mail switch to the `DOMAIN` host on upgrade. Set `WEB_DOMAIN` to
+  the old host to keep them.
+- **`DOMAIN` must be one host name,** with an optional port. A scheme or a trailing slash is
+  dropped. If your `.env` has a Caddy address that is not a host (`:80`, or several hosts separated
+  by commas), startup stops with accounts on. Put the public host in `DOMAIN`.
+- **Running the server outside the stacks:** set `DOMAIN` in its environment. With accounts on and
+  no `DOMAIN`, startup stops with `DOMAIN: required when accounts.mode is local`.
+- Local development on `localhost` or `127.0.0.1` still gets a plain `http` address:
+  `DOMAIN=localhost:5173`.
+
+Migrations `090` to `094` run at startup. `090` adds two nullable columns to `polling_claims`
+(`max_slots`, `poll_interval`). `091` adds one column to `packets` and `092` one to
+`repeater_readings`, both with a constant default, so neither rewrites its table; the rest of `092`
+is new, empty tables and three small columns on `polling_claims`. `093` builds a partial index on
+`repeater_readings` with `CONCURRENTLY`; it covers foreign readings only, so on an upgrade it is
+empty and builds at once. `094` adds two more columns to `repeater_readings`, again without a
+rewrite.
+
+Four changes apply to every server, with no setting:
+
+- Packet detail lists the brokers a packet arrived through (`brokers`). Packets stored before the
+  upgrade have an empty list.
+- An observer's broker list, and the broker filter of the observer lists, only cover the last 30
+  days. A broker an observer stopped using drops off after that.
+- A polling claim or reading that carries a signature is checked, and dropped when the signature is
+  wrong. Only current observer firmware signs.
+- An observer's slot limit comes from its claim (`max_slots`, at most 32) and is 8 only when the
+  firmware reports none. An observer that reports more than 8 can be handed more requested repeaters.
+
+Four new settings are off or at their default unless you set them:
+
+| Setting | What it is for |
+|---|---|
+| `MQTT_BROKER_n_REBROADCAST=true` in `.env` | A broker that forwards from other brokers and tags each message with its source. See [Behind a rebroadcaster](configuration.md#behind-a-rebroadcaster). |
+| `polling.foreign_claims: check` | Tell your own observers from ones that follow another server. See [Foreign observers](repeater-polling.md#foreign-observers). |
+| `MQTT_BROKER_n_NAME` in `.env` | Name a broker connection something other than `mqtt1` or `mqtt2`. See [Configuration](configuration.md). |
+| `mail.tls_skip_verify: true` | Send mail through a server whose certificate cannot be verified. See [User accounts](accounts.md#turn-them-on). |
+
+Web and mobile builds from before 2.3.1 keep working against a 2.3.1 server. The one exception is on
+a server with `foreign_claims: check`: asking for telemetry on a repeater a foreign observer already
+checks answers `409 foreign_poller`, which an older build shows as a failed request.
+
 ## Upgrading to 2.3.0 from 2.2.0
 
 This release adds migrations `064` to `087` and `089`; there is no `088`. They cover polling, user
@@ -183,7 +236,7 @@ as before:
 | Feature | Turn it on with | Secret |
 |---|---|---|
 | Repeater polling | `polling.enabled: true` and `polling.mqtt_hosts` | none |
-| Accounts | `accounts.mode: local` (needs `accounts.public_url` and `mail.host` and `mail.from`) | `BEACON_SMTP_PASSWORD` if the mail server wants a login |
+| Accounts | `accounts.mode: local` (needs `mail.host` and `mail.from`, and `DOMAIN` in the server's environment) | `BEACON_SMTP_PASSWORD` if the mail server wants a login |
 | Telemetry requests | polling and accounts on, and `polling.requests_per_user` not `0` (default `6`) | `BEACON_SECRET_KEY` |
 | Alerts | `alerts.email.enabled` and/or `alerts.push.enabled` with `alerts.push.id`, with accounts on (email needs `local` mode) | `BEACON_PUSH_SECRET` for push |
 

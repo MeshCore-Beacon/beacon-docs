@@ -116,7 +116,7 @@ Until an observer that hears the repeater has done this, every request for it st
 with `no_observer`.
 
 A claim from a device that accepts requests carries `accepts_requests`,
-`request_slots` (free seats, at most 8) and `requested` on each node. Firmware without request
+`request_slots` (free seats, at most the device's `max_slots`, 8 when it reports none) and `requested` on each node. Firmware without request
 support, or with requests off, never reaches this path and its observer simply polls its own targets. The envelope format
 and the claim fields are in the [API contract](api-contract.md#firmware-polling). Beacon never sends
 a password to an observer in clear: only the envelope, which only that observer's key opens.
@@ -174,6 +174,12 @@ current option became active and within the last 4 hours (the default; it is fou
 `polling.direct_window`, at most 48 hours). The repeater keeps reporting the failure of an old login
 even while the blank login works, so a request that is still being polled stays `active`. With no such
 reading the report counts.
+
+With `polling.foreign_claims: check`, a request for a repeater that a
+[foreign observer](repeater-polling.md#foreign-observers) already checks asks the user to confirm
+first, because it adds a second poll of that repeater. The same happens when a turned-off request
+for such a repeater is turned back on. In the API this is `409 foreign_poller` and
+`acknowledgeForeign`.
 
 ## Guest passwords only
 

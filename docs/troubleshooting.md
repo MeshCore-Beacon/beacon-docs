@@ -66,11 +66,15 @@ Beacon refuses to run with a setting it cannot honour. The message names the key
 | `log level must be debug, info, warn or error` | Check `log.level` and `LOG_LEVEL`. `log format must be text or json` is the same for format. |
 | `auth.api_key / BEACON_API_KEY must be at least 16 characters` | Use a longer key, with no whitespace inside it. |
 | `invalid polling configuration`, for example `polling.mqtt_hosts: required when polling.enabled is true` | Fix the key the error names. See [Repeater polling](configuration.md#repeater-polling). |
-| `invalid accounts configuration`, for example `mail.host: required when accounts.mode is local` or `accounts.public_url: required when accounts.mode is local` | Fix the key the error names. See [User accounts](configuration.md#user-accounts). |
+| `invalid accounts configuration`, for example `mail.host: required when accounts.mode is local` or `DOMAIN: required when accounts.mode is local` | Fix the key the error names. See [User accounts](configuration.md#user-accounts). |
 | `accounts.smtp has moved: put those settings in a top-level mail block` | Move the block. It stops startup even with `accounts.mode: off`. |
 | `invalid alerts configuration`, for example `alerts.push.id: required when alerts.push.enabled is true` | Fix the key the error names. See [Alerts](alerts.md#turn-them-on). |
 | `alerts.delivery has been replaced: set alerts.email.enabled and alerts.push.enabled instead` | Replace the old key with the two switches. |
 | `invalid secret key` | `BEACON_SECRET_KEY` is set but not usable. See [Turn it on](telemetry-requests.md#turn-it-on). |
+| `DOMAIN: "..." is not a usable public address; use a plain host name`, or `DOMAIN: the public address must have no path, query, fragment or credentials` | With accounts on, `DOMAIN` (or `WEB_DOMAIN`) must be one host name, with an optional port. A Caddy address such as `:80`, or a list of hosts, does not work. |
+| `DOMAIN: required when polling.foreign_claims is check`, or `polling.foreign_claims must be off or check` | Set `DOMAIN` in the server's environment, or fix the key. This is checked even with `polling.enabled: false`. |
+| `invalid broker name`, with `MQTT_BROKER_1_NAME must be 1 to 64 characters of a-z, 0-9, underscore or hyphen` or `MQTT_BROKER_1_NAME and MQTT_BROKER_2_NAME must differ` | Fix the name in `.env`. |
+| `MQTT_BROKER_1_REBROADCAST must be true or false` | Set it to `true` or `false`, or remove it. |
 
 ## No packets are arriving
 
