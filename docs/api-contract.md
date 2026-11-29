@@ -1926,7 +1926,9 @@ From 2.3.1 Beacon checks it, whatever `polling.foreign_claims` is set to:
 - A claim with neither field is unsigned. It is handled as before.
 - A claim with `sig` that does not verify is dropped. So is one with only one of the two fields,
   either of them `null`, a `poll_url` that is not a host, a `sig` that is not 128 hex characters, a
-  missing `request_slots`, `max_slots` or node `misses`, or the same node listed twice.
+  missing `request_slots`, `max_slots` or node `misses`, the same node listed twice, or a node
+  `state` that is not 1 to 32 lowercase letters or underscores. The last keeps the separators out of
+  a field, so the signed line can be read only one way.
 - A signature proves the claim came from the observer and names that server. It does not prove the
   server accepted the observer.
 
