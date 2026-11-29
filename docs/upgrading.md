@@ -154,6 +154,13 @@ shows how to check it. If you enforce the [fail2ban jails](../app_config/fail2ba
 add `protocol="tcp,udp"` to the ban action as shown there: the default bans TCP only, so a
 banned address could still reach the site over HTTP/3.
 
+## Upgrading to 2.3.2 from 2.3.1
+
+Server only: Beacon Web and BEACON Mobile stay on 2.3.1. There are no migrations and no config
+changes. It fixes `MQTT_BROKER_n_REBROADCAST=true` over `ws://` and `wss://`, where mosquitto 2.1 closed
+the connection on subscribe and nothing was ingested. A server that does not set that variable behaves
+the same as 2.3.1.
+
 ## Upgrading to 2.3.1 from 2.3.0
 
 **`accounts.public_url` is removed.** The server now builds its public address from the environment:
