@@ -63,13 +63,15 @@ Set every `CHANGE_*` value. The ones you cannot skip:
 |---|---|
 | `POSTGRES_DSN` | The database connection string. Change `CHANGE_DB_PASS` to a strong password. **The same password must go in `POSTGRES_PASSWORD` in `docker-compose.yml`.** |
 | `MQTT_BROKER_1_URL`, `_USERNAME`, `_PASSWORD` | Your MeshCore MQTT broker and the subscriber account on it. The template also lists a second broker; if you have only one, clear `MQTT_BROKER_2_URL` (an empty URL disables that worker). |
-| `DOMAIN` | Your public hostname, for example `beacon.example.com`. Caddy requests a Let's Encrypt certificate for it. |
+| `DOMAIN` | Your public hostname, for example `beacon.example.com`. Caddy requests a Let's Encrypt certificate for it. The server reads it too, for the links in account mail. |
 | `VITE_API_BASE` | `https://<your-domain>/api/v1`. The browser calls this, so it must be the public domain, never `localhost`. |
 | `VITE_WS_URL` | `wss://<your-domain>/ws` |
 
 Everything else in the file is optional and explained in
 [Configuration](docs/configuration.md): the admin API key, log settings, Redis, and the
-web app's map view, tabs, themes, name and banner.
+web app's map view, tabs, themes, name and banner. The features added in 2.3.0 each take a
+secret here when you turn them on: `BEACON_SMTP_PASSWORD` (account mail), `BEACON_SECRET_KEY`
+(telemetry requests) and `BEACON_PUSH_SECRET` (push alerts).
 
 If you enable MeshMapper imports, also set `MESHMAPPER_API_KEY`. Your local MeshMapper
 regional or grouped-region admin can generate a regional key or a key covering multiple
@@ -146,14 +148,13 @@ gone private; see [Troubleshooting](docs/troubleshooting.md#docker-compose-up-fa
 - [Getting packets in](docs/getting-packets-in.md): brokers, the account Beacon needs, topics.
 - [Repeater polling](docs/repeater-polling.md): observers asking repeaters for telemetry, and how Beacon coordinates them.
 - [User accounts](docs/accounts.md): optional sign-in, SMTP, CORS for a split deployment, limits and the operator user routes.
-- [Sign-in through the MeshMapper portal](docs/portal-sign-in.md): accounts through the portal instead of email and password.
 - [Requested telemetry](docs/telemetry-requests.md): users asking for a repeater to be polled, approving observers, guest passwords.
 - [Alerts](docs/alerts.md): rules on Atlas radios, email and push delivery.
 - [Configuration](docs/configuration.md): every environment variable and a map of `config.yaml`.
-- [Reverse proxy](docs/reverse-proxy.md): Caddy, nginx, Apache, rate limits, split origins.
+- [Reverse proxy](docs/reverse-proxy.md): Caddy, nginx, Apache, rate limits, split origins, and an RSA certificate for observers.
 - [Securing a deployment](docs/security.md): the admin key, the listener, origins, bans.
 - [Day-to-day operations](docs/operations.md): health, logs, retention, backup and restore.
-- [Upgrading](docs/upgrading.md): 2.0.0 from 1.x, and routine upgrades.
+- [Upgrading](docs/upgrading.md): 2.0.0 from 1.x, 2.1, 2.3.0 from 2.2.0, 2.3.1 from 2.3.0, and routine upgrades.
 - [Troubleshooting](docs/troubleshooting.md): symptom, cause, fix.
 - [Releases and versioning](docs/releases.md): image tags and how releases are cut.
 

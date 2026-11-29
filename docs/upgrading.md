@@ -154,43 +154,106 @@ shows how to check it. If you enforce the [fail2ban jails](../app_config/fail2ba
 add `protocol="tcp,udp"` to the ban action as shown there: the default bans TCP only, so a
 banned address could still reach the site over HTTP/3.
 
-## Upgrading from 2.2.0: accounts, telemetry requests, alerts and portal sign-in
+## Upgrading to 2.3.1 from 2.3.0
 
-This release adds migrations `064` to `086` (polling, user accounts, telemetry requests, the portal
-sign-in state, alert rules, their channels and outbox, and an Atlas telemetry view). They run at startup and
-are quick: new tables, a few small columns, and four indexes built `CONCURRENTLY` (`066`, `080`,
+**`accounts.public_url` is removed.** The server now builds its public address from the environment:
+`https://` plus `WEB_DOMAIN`, or plus `DOMAIN` when `WEB_DOMAIN` is not set. Check this before you upgrade
+if accounts are on:
+
+- **Docker stacks:** `DOMAIN` is already in `.env`, so nothing is needed when it is the host people
+  open the web app at. On the split stack that host is `WEB_DOMAIN`, which the server host's `.env`
+  also has. Delete `public_url` from `config.yaml` when you like; a leftover one is ignored and
+  logs a warning at startup.
+- **If your `public_url` named a host** that is neither `DOMAIN` nor `WEB_DOMAIN`, the links in
+  verification, reset and alert mail switch to the `DOMAIN` host on upgrade. Set `WEB_DOMAIN` to
+  the old host to keep them.
+- **`DOMAIN` must be one host name,** with an optional port. A scheme or a trailing slash is
+  dropped. If your `.env` has a Caddy address that is not a host (`:80`, or several hosts separated
+  by commas), startup stops with accounts on. Put the public host in `DOMAIN`.
+- **Running the server outside the stacks:** set `DOMAIN` in its environment. With accounts on and
+  no `DOMAIN`, startup stops with `DOMAIN: required when accounts.mode is local`.
+- Local development on `localhost` or `127.0.0.1` still gets a plain `http` address:
+  `DOMAIN=localhost:5173`.
+
+Migrations `090` to `094` run at startup. `090` adds two nullable columns to `polling_claims`
+(`max_slots`, `poll_interval`). `091` adds one column to `packets` and `092` one to
+`repeater_readings`, both with a constant default, so neither rewrites its table; the rest of `092`
+is new, empty tables and three small columns on `polling_claims`. `093` builds a partial index on
+`repeater_readings` with `CONCURRENTLY`; it covers foreign readings only, so on an upgrade it is
+empty and builds at once. `094` adds two more columns to `repeater_readings`, again without a
+rewrite.
+
+Four changes apply to every server, with no setting:
+
+- Packet detail lists the brokers a packet arrived through (`brokers`). Packets stored before the
+  upgrade have an empty list.
+- An observer's broker list, and the broker filter of the observer lists, only cover the last 30
+  days. A broker an observer stopped using drops off after that.
+- A polling claim or reading that carries a signature is checked, and dropped when the signature is
+  wrong. Only current observer firmware signs.
+- An observer's slot limit comes from its claim (`max_slots`, at most 32) and is 8 only when the
+  firmware reports none. An observer that reports more than 8 can be handed more requested repeaters.
+
+Four new settings are off or at their default unless you set them:
+
+| Setting | What it is for |
+|---|---|
+| `MQTT_BROKER_n_REBROADCAST=true` in `.env` | A broker that forwards from other brokers and tags each message with its source. See [Behind a rebroadcaster](configuration.md#behind-a-rebroadcaster). |
+| `polling.foreign_claims: check` | Tell your own observers from ones that follow another server. See [Foreign observers](repeater-polling.md#foreign-observers). |
+| `MQTT_BROKER_n_NAME` in `.env` | Name a broker connection something other than `mqtt1` or `mqtt2`. See [Configuration](configuration.md). |
+| `mail.tls_skip_verify: true` | Send mail through a server whose certificate cannot be verified. See [User accounts](accounts.md#turn-them-on). |
+
+Web and mobile builds from before 2.3.1 keep working against a 2.3.1 server. The one exception is on
+a server with `foreign_claims: check`: asking for telemetry on a repeater a foreign observer already
+checks answers `409 foreign_poller`, which an older build shows as a failed request.
+
+## Upgrading to 2.3.0 from 2.2.0
+
+This release adds migrations `064` to `087` and `089`; there is no `088`. They cover polling, user
+accounts, telemetry requests, alerts and three Atlas additions (the telemetry view, the 7 day range
+and the poller view). They run at startup and are quick: new tables, a few small columns, and four indexes built `CONCURRENTLY` (`066`, `080`,
 `081`, `082`) on tables this release creates, so they start empty. On the project's test server the
 whole set took seconds. The only data migrations are `065`, which marks readings of the empty
-`repeater_readings` table, `078`, which copies one drift row per node into a new table, and `084`
-and `085`, which touch only alert tables that are still empty on a 2.2.0 database.
+`repeater_readings` table, `073`, which removes duplicate rows from the still empty `user_devices`
+table, `078`, which copies one drift row per node into a new table, and `084` and `085`, which touch
+only alert tables that are still empty on a 2.2.0 database.
 
-`086` is the one that works on existing data: it builds an index on `packets` (`origin_pubkey`,
+`086` is the only index built on an existing table: it builds an index on `packets` (`origin_pubkey`,
 `last_heard_at`) with `CONCURRENTLY`, so ingest keeps running while it builds. It took about two
 seconds on a test table of 4 million packets and added about a quarter of the table's size; allow
 more time and disk on a larger database.
 
-Every new feature is off by default, so an upgrade with no config change behaves as before:
+One default changes for everyone: observer telemetry is now stored every 15 minutes instead of
+hourly, so battery and noise alerts react in about half an hour and the 24 hour charts are finer.
+A `config.yaml` copied from an older template still says `resolution: 1h` under `telemetry`, and
+that value wins. Change it to `15m` or remove the line to get the new default. 15 minutes stores about
+four times as many observer snapshots as `1h`; see
+[`config.yaml.example`](../app_config/config.yaml.example) for the trade-off.
+
+Every new feature is off by default, so apart from that an upgrade with no config change behaves
+as before:
 
 | Feature | Turn it on with | Secret |
 |---|---|---|
 | Repeater polling | `polling.enabled: true` and `polling.mqtt_hosts` | none |
-| Accounts | `accounts.mode: local` (needs `accounts.public_url` and `mail.host` and `mail.from`) | `BEACON_SMTP_PASSWORD` if the mail server wants a login |
-| Portal sign-in | `accounts.mode: portal` (needs `accounts.public_url`, `accounts.portal.url` and `client_id`) | `BEACON_PORTAL_SECRET` |
-| Telemetry requests | polling and accounts on, and `polling.requests_per_user` not `0` (default `3`) | `BEACON_SECRET_KEY` |
+| Accounts | `accounts.mode: local` (needs `mail.host` and `mail.from`, and `DOMAIN` in the server's environment) | `BEACON_SMTP_PASSWORD` if the mail server wants a login |
+| Telemetry requests | polling and accounts on, and `polling.requests_per_user` not `0` (default `6`) | `BEACON_SECRET_KEY` |
 | Alerts | `alerts.email.enabled` and/or `alerts.push.enabled` with `alerts.push.id`, with accounts on (email needs `local` mode) | `BEACON_PUSH_SECRET` for push |
 
-Telemetry requests hand guest passwords to observers. By default any observer with advert evidence
+Telemetry requests hand guest passwords to observers. Each password is sealed separately for each
+observer assigned to the repeater (at most three), with that observer's public key, and is stored
+encrypted on the server under `BEACON_SECRET_KEY`. The observer has to open it to log in, so users
+must enter guest passwords only. By default any observer with advert evidence
 for the repeater can receive one; set `polling.request_observers: approved` to choose who does
 (see [Approve observers](telemetry-requests.md#approve-observers)). Secrets go in `.env`; see
 [`.env.example`](../app_config/.env.example). The full settings are in
 [Configuration](configuration.md), and each feature has its own page:
 [Repeater polling](repeater-polling.md), [User accounts](accounts.md),
-[Sign-in through the MeshMapper portal](portal-sign-in.md),
-[Telemetry requests](telemetry-requests.md) and [Alerts](alerts.md).
+[Requested telemetry](telemetry-requests.md) and [Alerts](alerts.md).
 
-Both client floors rise to 2.3.0. Beacon Web builds older than 2.3.0 show a reload screen and
-BEACON Mobile builds older than 2.3.0 show an update screen, because alert push now goes through
-the push server and older apps cannot register for it. Deploy the 2.3.0 web container with the
+Both client floors rise to 2.3.0. Beacon Web builds older than 2.3.0 show a reload screen, because
+they lack the alert channel switches. BEACON Mobile builds older than 2.3.0 show an update screen,
+because alert push now goes through the push server and older apps cannot register for it. Deploy the 2.3.0 web container with the
 server, and upgrade once the 2.3.0 app is out in the stores so users can update straight away.
 
 ### From a 2.3.0 test build

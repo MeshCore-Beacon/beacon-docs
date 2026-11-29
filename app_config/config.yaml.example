@@ -52,15 +52,15 @@ ratelimit:
   # A 429 returns error.code=rate_limited and Retry-After (1 or 60 seconds).
   burst: 600
 
-# Database pools. custom_all (default) opens api_legacy 8, api_custom 8, ingest 6, maint 4 connections
-# (26); split opens 30 (api_custom 7, api_cached 5); single opens 18 (api_legacy, ingest, maint).
+# Database pools. custom_all (default) opens api_custom 8, ingest 6, maint 4 connections (18); split opens
+# 22 (api_custom 7, api_cached 5); single opens 18 (api_legacy 8, ingest, maint).
 # ingest grows to one connection per CPU on hosts with more than 6 CPUs, adding to each total.
 # Keep max_connections well above that. A pool_max_conns in POSTGRES_DSN is overridden.
 #database:
 #  # custom_all (default): every API statement gets a custom plan.
-#  # split: statements admitted to the generic-plan class (GetNodeByID, GetObserverTelemetrySince,
-#  #   ListKnownRoutesByIATA, ListKnownRoutesGlobal, ListObserverAdverts, ListPacketsByTypes,
-#  #   ListPacketsPage) run on cached generic plans. Keep custom_all unless the plan check is clean.
+#  # split: statements admitted to the generic-plan class (listed in beacon-server's
+#  #   db/planpolicy/cached_gen.go) run on cached generic plans on api_cached; every other API statement
+#  #   keeps custom plans. Keep custom_all unless the plan check is clean.
 #  # single: rollback. One API pool on the previous settings; every guard family observes.
 #  api_plan_layout: custom_all
 
@@ -81,15 +81,25 @@ ratelimit:
 #  daily_check: false
 
 # Read models. cmi is channel_message_iatas, one row per channel message and site that heard it; region
-# and scope message pages read it once this process trusts it. enabled: false serves every page from the
-# previous statements; the table is still maintained, so turning it back on needs only a restart.
+# and scope message pages read it once this process has repaired and verified it. Until then, and whenever
+# it is not trusted, those pages answer 503 with Retry-After. enabled: false is the kill switch: those pages
+# stay off (503). The table is still maintained, so turning it back on needs only a restart.
 #readmodels:
 #  cmi:
 #    enabled: true
 #  packet_sites:
 #    # Serve region packet pages (iatas, region) from packet_sites once this process has repaired and verified
-#    # it. false serves them from the original statement; the table is still maintained and swept.
+#    # it; until then they answer 503. false turns them off (503); the table is still maintained and swept.
 #    enabled: true
+#  # Pacing of the one-off backfills (packet_sites, cmi and observation payload types). After each slice or
+#  # batch a fill sleeps max(min_pause, elapsed x (1 - duty) / duty), where elapsed is that slice's run time,
+#  # so it is busy at most duty of the time and a slow disk stretches the pauses on its own. Pacing changes
+#  # only when the fills run, not what they write. The resolved values are logged at boot in "config: loaded".
+#  fill:
+#    duty: 0.5                  # share of time a fill may be busy, 0.01 to 1; 0.25 on a slow (rotational) disk
+#    min_pause: 100ms           # shortest pause after a slice or batch, 0s to 1m
+#    packet_sites_slice: 500000 # observations per packet_sites backfill slice, 1 to 10000000
+#    cmi_batch: 10000           # message ids per cmi backfill batch, 1 to 1000000
 
 # MeshMapper integrations (optional, require a regional or grouped-region API key).
 # Your local MeshMapper regional or grouped-region admin can generate the key.
@@ -119,7 +129,7 @@ ratelimit:
 #  api_key: ""
 #  scopes:
 #    enabled: false
-#    refresh_interval: 1h  # 1h-24h (MeshMapper allows one get_scopes.php per region per 55m); one source per 15s tick
+#    refresh_interval: 24h # default; 1h-24h (MeshMapper allows one get_scopes.php per region per 55m); one source per 15s tick
 #
 # Region boundaries (Zones API). Every known IATA, including ones auto-created
 # from traffic, is looked up in its country's zone list, then its get_geojson.php
@@ -209,6 +219,7 @@ iatas:
 regions:
   - slug: western-canada
     name: Western Canada
+    description: BC and Alberta   # optional, shown with the region
     display_order: 1
     center_lat: 51.0
     center_lng: -114.0
@@ -254,9 +265,25 @@ scopes:
   - name: "#west"
     region: western-canada
 
+# Units the web app, the mobile app and alert messages show, the same for every user.
+# Default: c and metric. Any other value stops startup.
+display:
+  temperature_unit: c   # c or f
+  distance_unit: metric # metric or imperial
+
+# How many cards one Atlas holds, in the browser or synced to an account. 1 to 100; default: 20.
+atlas:
+  limit: 20
+
 telemetry:
   retention: 744h   # 31 days
-  resolution: 1h    # store one snapshot per observer per hour
+  # How often an observer's status is stored as a snapshot (default 15m). Observers report
+  # every 5 minutes by default; reports inside one window are dropped, except the first after
+  # a reboot (one per window). Observer alerts and charts read these snapshots:
+  #   - battery and noise alerts need two snapshots in a row, so they react after about two windows
+  #   - a shorter window stores more rows (5m is about 3x the rows of 15m, 1h about a quarter)
+  #   - below the observers' report interval nothing more is stored
+  resolution: 15m
 
 # Optional authenticated database/config downloads. Disabled unless explicitly enabled.
 # Requires auth.api_key, a supported PostgreSQL URL and a compatible pg_dump client.
@@ -298,6 +325,9 @@ routes:
   # count never resets, so once a route crosses this bar it stays in the
   # retention tier for good.
   min_observations: 3
+  # Routes the reconfirm sweep checks per hour for departed or now-ambiguous hops,
+  # run in 5-minute slices. 0 or omitted means 81000.
+  reconfirm_rows_per_hour: 81000
 
 websocket:
   max_connections_per_ip: 5 # default: 5
@@ -408,53 +438,64 @@ cache:
 #  reconfirm: 1h      # default: 1h
 #  cleanup: 1h        # default: 1h
 
-# Repeater polling: Beacon coordinates which observer asks each repeater for
-# telemetry, and stores the readings. Disabled by default. Bounds follow the
-# observer firmware. Zero or omitted values use the defaults.
+# Repeater polling: observers ask nearby repeaters for battery, temperature and counters, and
+# Beacon picks which observer polls which repeater and stores the readings. Off by default.
+# Zero or omitted values use the defaults. Ranges match what the observer firmware accepts.
 #polling:
-#  enabled: false
-#  mqtt_hosts: []              # up to 4 plain hostnames, no port; required when enabled
-#  direct_window: 1h           # 30m to 24h; default: 1h
-#  grace: 30m                  # 10m to 2h; default: 30m
-#  max_requests: 2             # 1 to 3; default: 2
-#  reading_retention: 744h     # at least 1h; default: 744h (31 days)
-#  min_client_version: ""      # X.Y.Z or empty; older observer firmware gets version_ok false
-#  excluded_nodes: []          # up to 16 public keys, 64 hex characters each
-#  paused: false
-#  authority: evidence         # evidence or approved; approved elects only observers you approve
-#  # Telemetry requests also need accounts on and BEACON_SECRET_KEY (32 random bytes in base64,
-#  # from: openssl rand -base64 32). Losing or changing the key makes stored guest passwords unreadable.
-#  requests_per_user: 3        # 0 to 20; 0 turns requests off; default: 3
-#  offline_disable_days: 7     # 1 to 365; days unheard before a repeater's requests are turned off; default: 7
-#  request_observers: all      # all (default) or approved. all: any observer with advert evidence for a requested
-#                              # repeater can be handed it and its guest password. approved: only observers you
-#                              # approve under /api/v1/admin/polling; advert evidence is required in both modes.
+#  enabled: false              # turn repeater polling on; needs mqtt_hosts
+#  mqtt_hosts: []              # brokers your observers publish to: plain hostnames, no port, up to 4
+#  direct_window: 1h           # poll a repeater again once its newest reading is this old; 30m to 24h
+#  grace: 30m                  # extra wait for each standby before it steps in for the poller; 10m to 2h
+#  max_requests: 2             # poll attempts per repeater in each window; 1 to 3
+#  reading_retention: 744h     # how long readings are kept; at least 1h (default 31 days)
+#  min_client_version: ""      # oldest observer firmware allowed to poll, as X.Y.Z; empty allows all
+#  foreign_claims: off         # off: every polling claim is treated as this server's own.
+#                              # check: a claim is this server's own only when its signed poll_url names this
+#                              #   server's DOMAIN (from .env). Older observer firmware sends no poll_url; its
+#                              #   claim is judged by the broker it came through, which needs
+#                              #   MQTT_BROKER_n_REBROADCAST=true in .env on a rebroadcaster, and is its own
+#                              #   when that broker is in mqtt_hosts. A claim with neither is dropped.
+#                              #   Readings from other observers are kept and shown as foreign.
+#  excluded_nodes: []          # repeaters that are never polled; up to 16 public keys, 64 hex characters each
+#  paused: false               # true tells every observer to stop polling, without turning the feature off
+#  authority: evidence         # who can be chosen to poll. evidence: any observer, ranked by how well Beacon
+#                              # has heard the repeater through it. approved: only observers you approve
+#  evidence_window: 168h       # how far back a repeater's zero-hop adverts count as evidence that an observer hears
+#                              # it; 24h to 720h. Adverts older than packets.retention are gone either way
+#
+#  # Telemetry requests: signed-in users ask for a repeater to be polled. They also need accounts on
+#  # and BEACON_SECRET_KEY in .env (32 random bytes in base64, from: openssl rand -base64 32).
+#  # Losing or changing the key makes the stored guest passwords unreadable.
+#  requests_per_user: 6        # repeaters one user may ask to have polled; 0 to 20, 0 turns requests off
+#  offline_disable_days: 7     # days no observer hears a repeater before its requests are switched off; 1 to 365
+#  request_observers: all      # which observers may be handed a requested repeater and its guest password.
+#                              # all: any observer Beacon has heard the repeater through.
+#                              # approved: only observers you approve under /api/v1/admin/polling.
 #                              # Set approved if you want to vet observers before they receive guest passwords.
 
 # Outgoing mail: the SMTP server Beacon sends account mail (sign-up, password reset) and email alerts
 # through. Required when accounts.mode is local. The password comes from BEACON_SMTP_PASSWORD, never from here.
 #mail:
-#  host: ""                    # e.g. smtp.example.org
-#  port: 587                   # default: 587
-#  username: ""                # empty means no auth
-#  from: ""                    # e.g. "Beacon <no-reply@example.org>"
-#  starttls: true              # default: true; the send fails if the server lacks STARTTLS
+#  host: ""                    # your SMTP server, e.g. smtp.example.org
+#  port: 587                   # SMTP port; default: 587
+#  username: ""                # SMTP login; empty sends without signing in
+#  from: ""                    # the sender people see, e.g. "Beacon <no-reply@example.org>"
+#  starttls: true              # require an encrypted connection; the send fails if the server lacks STARTTLS
+#  tls_skip_verify: false      # true accepts a certificate that cannot be verified (self-signed, private CA),
+#                              # for a mail server you host yourself. The link stays encrypted but the server
+#                              # is not checked, so use it only on a network you trust.
 
 # User accounts: sign-in for the web app and the mobile app. Off by default; with it off
 # no account route is served. Mode local sends mail through the mail block above.
 # A web app on another origin than the API also needs cors.allowed_methods, cors.allowed_headers
 # (with X-Beacon-CSRF) and cors.allow_credentials; same origin needs nothing.
+# The links in mail use the server's public address, taken from DOMAIN in .env (WEB_DOMAIN when the web
+# app is on another host). The old public_url key is no longer read.
 #accounts:
-#  mode: off                   # off, local or portal
-#  public_url: ""              # https URL of the web app, no path; used in mailed links
-#  registration: open          # open or closed
-#  # mode: portal signs people in through the MeshMapper portal: no mail, no registration.
-#  # The client secret comes from BEACON_PORTAL_SECRET, never from here.
-#  portal:
-#    url: ""                   # https base address of the portal; required when mode is portal
-#    client_id: ""             # required when mode is portal
+#  mode: off                   # off, or local for sign-up with username, email and password
+#  registration: open          # open: anyone can sign up. closed: no new sign-ups, existing users still sign in
 
-# Alerts: tell users when a radio on their Atlas needs attention. Needs accounts (local or portal). Off by default.
+# Alerts: tell users when a radio on their Atlas needs attention. Needs accounts. Off by default.
 # Each user picks which of the channels below reach them.
 #alerts:
 #  email:

@@ -13,14 +13,14 @@ for where the readings show up.
 ## How it works
 
 1. The owner sets a repeater as a target on the observer. The observer can poll direct
-   neighbours only, up to 8 targets.
+   neighbours only, up to the observer's target limit (8 unless changed on the device).
 2. The observer asks Beacon for its policy (`GET /api/guest-polling/policy`) and its owners
    answer (`GET /api/guest-polling/owners`). Until it has a policy it neither polls nor reports.
 3. The observer publishes a claim to the MQTT broker, listing its targets and how its last
    polls went.
-4. Every minute Beacon ranks the observers that claimed each repeater. Observers it saw hear the
-   repeater's zero-hop adverts in the last 24 hours (advert evidence) come first, by mean SNR,
-   then by number of adverts. Observers without evidence come after, by the signal they claim.
+4. Every minute Beacon ranks the observers that claimed each repeater. Observers that Beacon saw hear
+   the repeater's zero-hop adverts come first, by mean SNR and then by number of adverts. This is
+   advert evidence. It counts adverts from the last 7 days (`polling.evidence_window`). Observers without evidence come after, by the signal they claim.
    One observer is the poller. The others are standbys. With `polling.authority: approved` only
    observers you approved take part (see [Trust](#trust)).
 5. The observer reads its role from the owners answer. The poller asks the repeater when the
@@ -37,6 +37,55 @@ for a repeater ranks below every healthy one, and a healthy poller keeps the job
 healthy observer with evidence beats it by 3 dB. So a poller that stops getting answers hands over
 to another observer Beacon has heard the repeater through, and takes the job back once it recovers
 and is the stronger signal. An observer without evidence never takes the job from one with it.
+
+## Foreign observers
+
+By default Beacon treats every observer that sends it a claim as one of its own. That is right when
+only your observers publish to your broker. It is wrong when claims from observers that follow
+another server reach yours: when two servers read the same broker, or when your server reads a
+[rebroadcaster](configuration.md#behind-a-rebroadcaster) that forwards from many brokers. Beacon
+would rank those observers, make one the poller, and hand it requests it never hears about.
+
+`polling.foreign_claims: check` makes Beacon tell them apart:
+
+```yaml
+polling:
+  enabled: true
+  mqtt_hosts: [mqtt1.example.com]
+  foreign_claims: check
+```
+
+- An observer is yours when its claim names your server. Current observer firmware puts the host of
+  its `poll.url` in the claim and signs it; Beacon compares that with `DOMAIN` from the server's
+  environment.
+- Older firmware does not say. Its claim is yours when it arrived on one of `mqtt_hosts`, which
+  Beacon only knows behind a rebroadcaster (`MQTT_BROKER_n_REBROADCAST=true`). Without one, a claim
+  from older firmware is dropped.
+- Everything else is foreign: an observer that names another server, one that came in through
+  another broker, and one that sends readings and no claim at all, as the firmware's local mode
+  does.
+
+A foreign observer is never the poller or a standby and is never given a requested repeater, because
+your server cannot tell it what to do. Its readings are still stored and shown, marked as foreign,
+when Beacon has heard it receive the repeater directly. A repeater that one of your observers and a
+foreign one both check is polled by both: a foreign reading does not make your poller skip its turn.
+When someone requests telemetry for a repeater a foreign observer already checks, the apps ask them
+to confirm first.
+
+Before turning it on:
+
+- Set `DOMAIN` to the host your observers have in `poll.url`. Startup stops without it. Give the
+  host only; a value with a path never matches.
+- If you read a rebroadcaster, set `MQTT_BROKER_n_REBROADCAST=true` for it, or every claim from
+  older firmware is dropped. Startup logs a warning when `check` is on and no broker has it.
+- Expect a short changeover. At the first start with `check` on, and after a change to `DOMAIN` or
+  `mqtt_hosts`, Beacon drops the claims it already had, because it cannot tell whose they were. Each
+  observer is placed again by its next claim, at most 30 minutes later. Until then its repeaters
+  show no poller and its readings arrive marked foreign.
+- With `authority: approved`, a foreign observer's readings are shown only once you approve it.
+
+The exact rules, the signature and the fields the API adds are in the
+[API contract](api-contract.md#foreign-observers).
 
 ## What Beacon needs
 
@@ -64,10 +113,22 @@ Then recreate the app container. A change to `config.yaml` is read at startup on
   policy says `paused: true` and the observer stays idle. A missing route would make the
   firmware fall back to a different mode, so do not block them.
 
+### An RSA certificate for the devices
+
+Observers and pollers run on ESP32 chips, which verify an RSA certificate chain much faster
+than an ECDSA one. On the project's test server the polling firmware needed 9.5 to 9.9 seconds
+of its 12 second limit for the HTTPS request against the default ECDSA P-384 chain, and an RSA
+certificate fixed it. Serve an RSA certificate on the host observers put in `poll.url`. The
+same reasoning applies to the MQTT brokers they connect to, though that was not measured. For
+Caddy, see [RSA certificate for observers](reverse-proxy.md#rsa-certificate-for-observers).
+
 ## What an observer owner does
 
-The device must be an ESP32 board with PSRAM, with the MQTT bridge on, publishing to a broker
-Beacon reads. It needs MeshCore observer firmware with repeater polling. On the device:
+The device must be an ESP32 board with PSRAM running the MeshCore repeater observer firmware
+with repeater polling, with the MQTT bridge on, publishing to a broker Beacon reads. The polling
+firmware is in the [observer flasher](https://observer.gessaman.com): pick the version tagged
+`-poll` when you flash. It is still a test build.
+The room server firmware has no polling. On the device:
 
 ```text
 set poll.url https://beacon.example.com
@@ -77,13 +138,51 @@ set poll on
 
 - `poll.url` is the Beacon site, with `https://` and no path. Changing it makes the device wait
   for a fresh policy before it polls again.
-- `poll add` takes the repeater's 64 character public key. Repeat it for each repeater, up to 8.
-  The repeater must be a direct neighbour that the observer heard in the last day. The observer
-  never floods to reach one.
+- `poll add` takes the repeater's 64 character public key, or a key prefix that matches exactly
+  one neighbour the device has heard. Repeat it for each repeater, up to the device's
+  target limit (8 unless changed on the device). The repeater must be
+  a direct neighbour that the observer heard in the last day. The observer never floods to reach
+  one. The firmware's neighbour table holds repeaters only, so this build cannot poll a room
+  server.
+- The device logs in to the repeater as a guest. It tries a blank password, then `hello`. For a
+  repeater with another guest password run `poll pw <key> set <password>` (1 to 15 printable
+  characters); that is then the only one tried. `poll pw <key> auto` goes back to blank and
+  `hello`. Never give it an admin password.
+- If a repeater answers the login with admin access, the device stops polling it, discards a
+  password you set, and removes the access it was given. The repeater stays stopped, across
+  reboots, until you run `poll enable <key>`.
 - `set poll.slot` is optional. It names the MQTT slot the device uses when it has several. Leave
   it out and the device picks the slot whose host is in Beacon's `mqtt_hosts`.
+- Beacon's window (`polling.direct_window`, sent to the device as `direct_s`) is the shortest
+  time between polls of one repeater. The device's own `set poll.interval` (30 to 1440 minutes,
+  default 60) can only make it slower. With `direct_window: 30m` a device still polls hourly
+  until its owner runs `set poll.interval 30`.
+- Nothing is polled until the device has set its clock from NTP after a boot.
 
-The poll interval comes from Beacon's policy (`direct_window`), so the owner does not set one.
+To check it works: `get poll` shows the switch, the mode (`telemetry` with Beacon), the slot,
+the target count and the clock. `get poll.status` has one line per target with its last result,
+and `get poll.status <n>` the details of target n. `poll now <key>` sends one poll right away,
+at most once a minute per target.
+
+## Fixed limits
+
+Some limits are built into the observer firmware and the server. They have no setting.
+
+| Limit | Value |
+|---|---|
+| Repeaters one observer polls | The limit the observer reports in its claim (`max_slots`), 8 when its firmware reports none, and never more than 32. This counts the repeaters its owner added and the ones Beacon hands it through [telemetry requests](telemetry-requests.md). |
+| Observers assigned to one requested repeater | 3: one poller and two standbys. |
+| Repeaters an operator can exclude | 16, across the config and the admin route. |
+
+A requested repeater is only
+handed to an observer that reports a free seat, so an observer whose owner filled every slot takes no
+requests. To change how much polling happens, use these instead (see
+[Configuration](configuration.md#repeater-polling)):
+
+- `direct_window` sets how often each repeater is polled.
+- `max_requests` sets how many poll attempts a repeater gets in each window.
+- `requests_per_user` sets how many repeaters one user may ask for.
+- `request_observers: approved` limits which observers take requests at all.
 
 ## What Beacon stores
 
@@ -117,19 +216,50 @@ Beacon accepts a reading only when all of these hold:
 - `sampled_at` is at most 1 minute ahead of Beacon's clock and not older than 2 hours.
 - The observer is not blocked.
 
+With `polling.foreign_claims: check` the second condition does not drop a reading: one with no
+claim behind it is stored as foreign. A reading message that carries a signature must also pass
+the signature check, whatever the setting. In a signed message a `packet_hash` of the wrong length
+fails that check.
+
 ## Seeing the readings
 
 With polling enabled, a repeater's or room server's detail view in Beacon Web and in the mobile
-app shows charts of its readings. Atlas cards show a one-line battery and temperature summary instead of charts, using the latest hourly average. With polling off, none of them appear.
+app shows charts of its readings. An Atlas card for a repeater that is polled, or that has
+readings from the last 30 days, gets a Telemetry tab with four tiles, see
+[Atlas](atlas.md#the-tab-a-card-opens-on). With polling off, none of them appear. Beacon stores
+and shows readings for room servers too, but the current polling firmware polls repeaters only.
 
 Only trusted readings are charted. A reading is trusted when its observer was assigned to the
 repeater and Beacon had itself heard the repeater directly through that observer when the reading
-was stored. Readings from any other observer are kept but left out of the charts. To see them,
+was stored. A foreign observer is never assigned, so its reading is trusted on the advert evidence
+alone (and, with `authority: approved`, your approval). Readings from any other observer are kept
+but left out of the charts. To see them,
 call the API with `include=untrusted`, for example
 `/api/v1/nodes/{nodeId}/telemetry?range=168h&include=untrusted`. The answer also says how many
 readings it left out. See the [API contract](api-contract.md#node-telemetry).
 
 A Poller tag means a stored claim exists for that observer, whether or not it is assigned a repeater. The hourly cleanup removes a claim about a day after the last one received, and the tag goes with it. Claims from a blocked observer are not stored. An observer blocked after claiming keeps the tag until its claim is cleaned up. With polling off no new claims are stored, so existing tags clear within about a day. The API carries it as `isPoller` on nodes, and `GET /nodes` takes `poller=true|false`.
+
+An observer whose claim is foreign has the Poller tag marked Foreign (`isForeignPoller` in the API). A
+repeater's telemetry is labelled as a foreign source when all of its readings came from foreign
+observers, and as including foreign readings when some did.
+
+An observer with the Poller tag also has a Poller view on its node, beside Node and Observer, in
+Beacon Web and the mobile app. It shows:
+
+- how many of its slots are used, split into its owner's repeaters and requested ones, and how
+  many are free
+- when Beacon last received its claim, how often it polls each repeater when its firmware reports
+  that, a Signed mark when the claim's signature checked out, and for a foreign observer the server
+  it follows
+- one row for each repeater: poller, standby or not assigned, the state it reports, its last reply
+  with SNR and RSSI, whether that reading was signed, and how many of the repeater's adverts Beacon
+  heard through it
+
+Anyone who can open the node sees this, including which repeaters are requested and a
+`login_failed` or `admin_stop` state. On the web the observer's dashboard shows the same, and an
+Atlas card for the node has a Poller tab, see [Atlas](atlas.md#the-tab-a-card-opens-on). The route
+is `GET /nodes/{nodeId}/poller`, see the [API contract](api-contract.md#node-poller).
 
 A gap in a chart means there is no usable value for that series in that bucket. The cause can be the poll cadence (status values arrive every few hours), a field the repeater does not report, a counter that was inconsistent and was dropped, or a missed poll. It does not mean the repeater was down.
 
@@ -141,7 +271,7 @@ Otherwise they answer `503`. The same shapes are in the [API contract](api-contr
 
 | Route | What it does |
 |---|---|
-| `GET /api/v1/admin/polling` | Returns the pause state, the excluded repeaters and every observer with a flag set. `paused` turns `false` once `pausedUntil` has passed. `configPaused`, `configExcludedNodes` and `authority` show `polling.paused`, `polling.excluded_nodes` and `polling.authority` from the config. |
+| `GET /api/v1/admin/polling` | Returns the pause state, the excluded repeaters and every observer with a flag set. `paused` turns `false` once `pausedUntil` has passed. `configPaused`, `configExcludedNodes` and `authority` show `polling.paused`, `polling.excluded_nodes` and `polling.authority` from the config, and `evidenceWindowSeconds` shows `polling.evidence_window`. |
 | `GET /api/v1/admin/polling/targets` | Lists up to 500 repeaters, newest claim first, with every observer that claims each one, its rank (`null` when it has none), its advert evidence, whether you approved it, its state and misses, and the newest trusted and newest overall reading times. Use it to see who polls what. |
 | `PUT /api/v1/admin/polling/state` | Replaces the pause state and the excluded repeaters. |
 | `PUT /api/v1/admin/polling/observers/{publicKey}` | Replaces one observer's `blocked`, `approved` and `note`. |
@@ -159,8 +289,9 @@ curl -X PUT -H "Authorization: Bearer $BEACON_API_KEY" -H "Content-Type: applica
   route's list are added together, and the two may name at most 16 different repeaters, which is
   all the firmware takes. A `PUT` that would go over answers `400` and changes nothing. A key
   already in the config adds nothing to the count. If you later add keys to the config and the
-  two lists go over 16 at startup, Beacon logs an error and sends only the first 16, config
-  first. Shorten one of the lists.
+  two lists go over 16, Beacon sends only the first 16, config first, and logs the error
+  `polling exclusions do not fit the policy` each time it builds a policy. Shorten one of the
+  lists.
 - A repeater that is also an observer, with status sent in the last 7 days, is not polled. It
   reports its own readings over MQTT.
 - A blocked observer is ignored. Beacon drops its claims and readings, its owners answer is empty
@@ -226,7 +357,21 @@ are then dropped, and the election moves its repeaters to other observers.
   ingest filter. The filter drops claims and readings as well as packets. Add its country to
   `ingest.allow_countries` or its code to `ingest.allow_iatas`, then restart.
 - **The device polls nothing.** No MQTT slot on the device matches `mqtt_hosts`. Compare the
-  host in the slot with the list, and set `poll.slot` if needed.
+  host in the slot with the list, and set `poll.slot` if needed. `get poll` on the device shows
+  the mode, the slot and whether the clock is set. Nothing is polled before the clock is set
+  from NTP, and a repeater the device has not heard directly in the last day shows `not_direct`
+  in `get poll.status`.
+- **The policy request times out.** The device has 12 seconds for it, and an ECDSA certificate
+  chain can use nearly all of that on an ESP32. See
+  [An RSA certificate for the devices](#an-rsa-certificate-for-the-devices).
+- **The device polls but the charts stay empty.** Only trusted readings are charted, and a
+  reading is trusted only when its observer was assigned to the repeater and Beacon had advert
+  evidence for the pair when the reading was stored. `GET /api/v1/admin/polling/targets` shows
+  each observer's rank and evidence. Add `include=untrusted` to the node telemetry request to
+  see the readings that were left out.
+- **A repeater is never polled after a login.** It answered the device with admin access, so
+  the device stopped. Fix the repeater's guest password, then run `poll enable <key>` on the
+  device.
 - **The device acts like it never got a policy.** Open
   `https://<your-domain>/api/guest-polling/policy` in a browser. It must answer `200` with
   `"reading_format":"telemetry"`. A `404` means the proxy is not forwarding `/api/*`, and the

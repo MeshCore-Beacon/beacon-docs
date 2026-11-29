@@ -22,10 +22,13 @@ to open).
 | `MQTT_BROKER_1_USERNAME` | unset | Subscriber username for broker 1. See [Getting packets in](getting-packets-in.md) for the account type you need. |
 | `MQTT_BROKER_1_PASSWORD` | unset | Subscriber password for broker 1. |
 | `MQTT_BROKER_2_URL`, `_USERNAME`, `_PASSWORD` | unset | The same for an optional second broker. A packet heard through both brokers is stored once. |
+| `MQTT_BROKER_1_NAME`, `MQTT_BROKER_2_NAME` | `mqtt1`, `mqtt2` | The name each broker is stored and shown under: on a packet's brokers, an observer's brokers, the broker filter and `GET /brokers`. 1 to 64 characters of `a-z`, `0-9`, `_` or `-`; the two must differ. Anything else stops startup. Data received before a change keeps its old name: a packet for good, an observer's broker list until the old name is 30 days unseen. |
+| `MQTT_BROKER_1_REBROADCAST`, `MQTT_BROKER_2_REBROADCAST` | unset | `true` when that broker is a rebroadcaster. Beacon then connects to it with MQTT 5 and reads the source of each message. Anything but `true` or `false` stops startup. See [Behind a rebroadcaster](#behind-a-rebroadcaster). |
+| `DOMAIN` | unset | The host observers and browsers reach the server at. The Docker stacks already set it for Caddy; the server reads the same value. Needed for [user accounts](#user-accounts) and for `polling.foreign_claims: check`. A scheme or trailing slash left on it is dropped. |
+| `WEB_DOMAIN` | unset | The web app's host when it is not `DOMAIN` (deployment type 2). Used for the links in mail. |
 | `BEACON_API_KEY` | unset | Bearer key for `/api/v1/admin/*`. When set, even to an empty string, it replaces `auth.api_key` from the config file. See [Admin API key](#admin-api-key). |
 | `MESHMAPPER_API_KEY` | unset | Regional or grouped-region key for enabled MeshMapper imports. When set, even to an empty string, it replaces `meshmapper.api_key`. Missing keys leave imports unconfigured while Beacon keeps running. See [MeshMapper API key](#meshmapper-api-key). |
 | `BEACON_SECRET_KEY` | unset | 32 random bytes in base64. Seals the guest passwords of [telemetry requests](telemetry-requests.md). See [BEACON_SECRET_KEY](#beacon_secret_key). |
-| `BEACON_PORTAL_SECRET` | unset | The client secret for sign-in through the MeshMapper portal. Required when `accounts.mode` is `portal`; has no YAML key. See [Sign-in through the MeshMapper portal](portal-sign-in.md). |
 | `BEACON_PUSH_SECRET` | unset | The Push secret from registering the server with the push server. Required when `alerts.push.enabled` is true; has no YAML key. See [Alerts](alerts.md#push). |
 | `BEACON_SMTP_PASSWORD` | unset | Password for `mail.username`. Read only when `accounts.mode` is `local`; it has no YAML key. See [User accounts](#user-accounts). |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Overrides `log.level`. Anything else stops startup. |
@@ -52,12 +55,13 @@ Visitors get the new values on their next page load. Any characters are fine in 
 
 ## Deployment variables
 
-These are read by `docker-compose.yml` and Caddy, not by Beacon itself.
+These are read by `docker-compose.yml` and Caddy. The server reads `DOMAIN` and `WEB_DOMAIN` too
+(see above); the rest it does not.
 
 | Variable | Used by | What it does |
 |---|---|---|
-| `DOMAIN` | Caddy, both deployments | The public hostname Caddy serves and requests a certificate for. |
-| `WEB_DOMAIN` | Caddy, type 2 server host only | The web frontend's hostname. Anything that is not `/api/*`, `/ws` or `/.well-known/beacon-push` is redirected there. |
+| `DOMAIN` | Caddy and the server, both deployments | The public hostname Caddy serves and requests a certificate for. |
+| `WEB_DOMAIN` | Caddy and the server, type 2 server host only | The web frontend's hostname. Anything that is not `/api/*`, `/ws` or `/.well-known/beacon-push` is redirected there. |
 | `BEACON_WEB_IMAGE` | type 2 web host | The image to run, for example `ghcr.io/meshcore-beacon/beacon-web:2.0`. Keep its `X.Y` equal to the server's. |
 | `POSTGRES_PASSWORD` | the `db` service | Set in `docker-compose.yml`, not `.env`. It must match the password inside `POSTGRES_DSN`. |
 
@@ -85,8 +89,10 @@ which ones to read.
 | `telemetry` | How long observer telemetry snapshots are kept and how often one is stored. | Disk is tight. |
 | `polling` | Repeater polling: whether Beacon coordinates observers polling repeaters, which broker hosts they publish to, and how long readings are kept. Off by default. | You want [Repeater polling](repeater-polling.md). See [Repeater polling](#repeater-polling). |
 | `mail` | The outgoing SMTP server for account mail and email alerts. The password is `BEACON_SMTP_PASSWORD`. | You use `accounts.mode: local`. See [User accounts](#user-accounts). |
-| `accounts` | User accounts: sign-in for Beacon Web and BEACON Mobile. Off by default; with it off no account route is served. `local` needs the `mail` block; `portal` signs in through the MeshMapper portal. | You want people to have accounts. See [User accounts](#user-accounts) and [User accounts](accounts.md). |
+| `accounts` | User accounts: sign-in for Beacon Web and BEACON Mobile. Off by default; with it off no account route is served. `local` needs the `mail` block. | You want people to have accounts. See [User accounts](#user-accounts) and [User accounts](accounts.md). |
 | `alerts` | The alert channels: `email.enabled` and `push.enabled`, with `push.id`. Off by default. Needs accounts. | You want [Alerts](alerts.md). See [Alerts](#alerts). |
+| `display` | The units clients show: `temperature_unit` and `distance_unit`. | You want Fahrenheit or miles. See [Display units](#display-units). |
+| `atlas` | `limit`: how many cards one Atlas holds. Default 20. | You want larger or smaller Atlases. See [Atlas size](#atlas-size). |
 | `backup` | Turns on the admin backup download. Off by default. | You want [Backup and export](backup-export.md). |
 | `packets` | How long packets, observations and channel messages are kept. Default 7 days. | Disk is tight, or you want more history. |
 | `analytics` | How long hourly stats rollups are kept. Default 90 days. They outlive raw packets. | You want longer stats windows. |
@@ -150,9 +156,10 @@ layout sets the sizes.
 - **`custom_all`** plans every API statement for its own parameters on every call, so no
   statement can switch to a slow generic plan. Use it.
 - **`split`** runs the statements the plan corpus admits as safe on cached generic plans, in
-  the `api_cached` pool. Today that is `GetNodeByID`, `GetObserverTelemetrySince`,
-  `ListKnownRoutesByIATA`, `ListKnownRoutesGlobal`, `ListObserverAdverts`, `ListPacketsByTypes`
-  and `ListPacketsPage`. `ListObserverAdverts` runs there only once the
+  the `api_cached` pool. The list is generated into beacon-server's
+  `db/planpolicy/cached_gen.go`: today 16 statements, covering node detail, observer telemetry
+  and adverts, known routes, and the packet and channel message pages.
+  `ListObserverAdverts` runs there only once the
   [payload-type backfill](operations.md#after-upgrading-observation-payload-types) is done. Keep
   `custom_all` unless the [plan check](operations.md#plan-checks-planguard) has run clean against
   this deployment's database.
@@ -316,6 +323,40 @@ value out of range stops the server at startup with an error naming the key. The
 line `config: loaded` shows the values in force (`fillDuty`, `fillMinPause`,
 `fillPacketSitesSlice`, `fillCmiBatch`). See [Pacing the backfills](operations.md#pacing-the-backfills).
 
+## Behind a rebroadcaster
+
+A rebroadcaster is a broker that forwards messages from other MeshCore brokers and tags each one
+with the broker it originally came from:
+
+```text
+observers -> MeshCore broker -> rebroadcaster <- Beacon subscribes here
+```
+
+Set `MQTT_BROKER_1_REBROADCAST=true` (or `_2_`) for such a broker. Leave it unset for a MeshCore
+broker that observers publish to directly; nothing about that connection changes.
+
+- With it set, Beacon connects to that broker with MQTT 5, the only version that carries the tags.
+  A broker that refuses MQTT 5 is logged as an error and retried. Beacon does not fall back to the
+  older protocol, because it would then lose the source of every message without saying so.
+- The rebroadcaster must leave topic and payload unchanged and set two MQTT 5 user properties on
+  every message it forwards:
+
+  | Property | Value |
+  |---|---|
+  | `source-broker` | A short name for the source broker: `a-z`, `0-9`, `_` or `-`, up to 64 characters. For example `letsmesh`. |
+  | `source-host` | The host the message arrived on, lowercase, no port. For example `mqtt.example.net`. |
+
+- `source-broker` becomes the broker name shown for packets and observers, in place of this
+  connection's own name (`mqtt1`, `mqtt2`, or its `MQTT_BROKER_n_NAME`). `source-host` is what
+  [`polling.foreign_claims: check`](#repeater-polling) compares with `polling.mqtt_hosts` for a
+  claim from older observer firmware.
+- A message without the properties is still accepted and shows the connection's own name. A value
+  that does not fit is ignored. If a property appears twice the first one counts.
+- Only the rebroadcaster should be able to publish to that broker. Anyone who can publish to it can
+  set the properties.
+- Each rebroadcaster connection accepts at most 256 different `source-broker` names. Past that, new
+  names are recorded under the connection's own name and an error is logged once for that connection.
+
 ## Repeater polling
 
 The `polling` block turns on [Repeater polling](repeater-polling.md). It is off by default.
@@ -334,9 +375,15 @@ the key.
 | `excluded_nodes` | none | up to 16 | Repeater public keys, 64 hex characters each, that are never polled. |
 | `paused` | `false` | | Tells every observer to stop. Overrides the admin route. |
 | `authority` | `evidence` | `evidence` or `approved` | Who can be elected to poll. `evidence`: any observer, ranked on the advert evidence it reports. `approved`: only observers approved through the admin route. See [Trust](repeater-polling.md#trust). |
+| `evidence_window` | `168h` | `24h` to `720h` | How far back a repeater's zero-hop adverts count as advert evidence that an observer hears it. Adverts older than `packets.retention` are gone, so a longer window adds nothing. Raise both if your repeaters advert less than weekly. |
 | `requests_per_user` | `6` | 0 to 20 | How many [telemetry requests](telemetry-requests.md) one user may hold. `0` turns requests off. |
 | `offline_disable_days` | `7` | 1 to 365 | Days no observer hears a repeater before its requests are turned off. |
+| `foreign_claims` | `off` | `off` or `check` | Whether claims can come from observers this server does not manage. `off`: every claim is taken as this server's own. `check`: see [Foreign observers](repeater-polling.md#foreign-observers). Needs `DOMAIN`, and that is checked even while `enabled` is `false`. |
 | `request_observers` | `all` | `all` or `approved` | Which observers may be handed a requested repeater and its guest password. `all`: any observer with advert evidence for the repeater. `approved`: only observers you approved. Advert evidence is required in both modes. Set `approved` if you want to vet observers first. See [Approve observers](telemetry-requests.md#approve-observers). |
+
+The number of repeaters one observer polls is not a server setting. Each observer reports its own
+limit (`max_slots`), 8 unless changed on the device, and Beacon believes at most 32. See
+[Fixed limits](repeater-polling.md#fixed-limits).
 
 Telemetry requests also need accounts on and `BEACON_SECRET_KEY`; see
 [Requested telemetry](telemetry-requests.md#turn-it-on). The gates are checked in this order:
@@ -358,18 +405,22 @@ go over.
 ## User accounts
 
 The `accounts` block turns on [User accounts](accounts.md). It is off by default. A value out of range
-stops startup with an error naming the key. With `mode: off` the rest of the block is not read.
+stops startup with an error naming the key. With `mode: off` the rest of the block is not read,
+except a leftover `smtp` block, which always stops startup (it moved to the top-level `mail` block).
 
 | Key | Default | What it does |
 |---|---|---|
-| `mode` | `off` | `off`, `local` or `portal`. |
-| `public_url` | none | Required with `local` and `portal`. The web app's address, `https` (plain `http` only for `localhost` and `127.0.0.1`), no path. Used for mailed links and the cookie's `Secure` flag. |
+| `mode` | `off` | `off` or `local`. |
 | `registration` | `open` | `open` or `closed`. |
-| `portal.url` | none | Required with `portal`. The portal's `https` base address, with no credentials, query or fragment. |
-| `portal.client_id` | none | Required with `portal`. The id the portal knows this instance by. |
 
-With `portal`, the `mail` block is not used and registration is always closed. The client secret is
-`BEACON_PORTAL_SECRET`, never in the file. See [Sign-in through the MeshMapper portal](portal-sign-in.md).
+Accounts need the server's public address, for the links in mail and the cookie's `Secure` flag. It
+is `https://` followed by `WEB_DOMAIN` from the environment, or `DOMAIN` when `WEB_DOMAIN` is not
+set (plain `http` for `localhost` and `127.0.0.1`). The Docker stacks already set `DOMAIN`. With
+neither set, `mode: local` stops startup with an error naming `DOMAIN`. The old `accounts.public_url`
+key is no longer read; a leftover one is ignored with a warning at startup.
+
+A third mode, `portal`, exists for the project's own MeshMapper instance. It is not supported for
+other deployments.
 
 `local` sends its mail through the top-level `mail` block, which email alerts share. It is checked only
 when `accounts.mode` is `local`. An `smtp` block left under `accounts` stops startup with a message saying it
@@ -382,6 +433,7 @@ moved.
 | `mail.username` | empty | Empty means no authentication. |
 | `mail.from` | none | Required with `local`. One address, for example `"Beacon <no-reply@example.org>"`. |
 | `mail.starttls` | `true` | When true the send fails unless the server offers STARTTLS. |
+| `mail.tls_skip_verify` | `false` | `true` accepts a certificate that cannot be verified (self-signed, private CA). Encrypted, but the server is not checked. See [User accounts](accounts.md#turn-them-on). |
 
 The SMTP password is `BEACON_SMTP_PASSWORD` in the environment, never in the file.
 
@@ -393,7 +445,6 @@ mail:
 
 accounts:
   mode: local
-  public_url: https://beacon.example.org
 ```
 
 A web app on another origin than the API also needs `cors.allowed_methods`, `cors.allowed_headers`
@@ -407,8 +458,8 @@ The `alerts` block turns on [Alerts](alerts.md). It needs [User accounts](accoun
 | Key | Default | What it does |
 |---|---|---|
 | `email.enabled` | `false` | Send alerts by email. Needs `accounts.mode: local` and the `mail` block; any other mode stops startup. |
-| `push.enabled` | `false` | Send alerts as push notifications to the Beacon app, through the push server. Needs `accounts.mode` `local` or `portal`, `push.id` and `BEACON_PUSH_SECRET`; startup fails without them. |
-| `push.id` | empty | Required with `push.enabled`. The Push ID from registering the server at `https://push.meshcorebeacon.ca/register`, at most 64 characters. |
+| `push.enabled` | `false` | Send alerts as push notifications to the Beacon app, through the push server. Needs accounts on, `push.id` and `BEACON_PUSH_SECRET`; startup fails without them. |
+| `push.id` | empty | Required with `push.enabled`. The Push ID from registering the server at `https://push.meshcorebeacon.ca/register`: at most 64 characters, with no dot, space or non-ASCII character. |
 | `push.server` | `https://push.meshcorebeacon.ca` | The push server. You must use the official one: the Beacon app only receives notifications sent through it. Only change it if the project announces a new address. Must be https with no path, query or credentials; any other server logs a warning. |
 
 Each user picks which of the offered channels reach them. The old `alerts.delivery` key stops
