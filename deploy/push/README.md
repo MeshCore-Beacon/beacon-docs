@@ -42,7 +42,7 @@ starting point.
    ```
 
 3. Create `.env` from the relay's
-   [`.env.example`](https://github.com/MeshCore-Beacon/beacon-push/blob/dev/.env.example) and
+   [`.env.example`](https://github.com/MeshCore-Beacon/beacon-push/blob/main/.env.example) and
    `chmod 600 .env`. The compose file already sets the listen address, database path and key
    paths. Set at least `PUSH_PUBLIC_URL`, `PUSH_TRUST_PROXY=true`, the `PUSH_APNS_*` IDs and
    topic (`meshcorebeacon.app`), the `PUSH_SMTP_*` settings and `PUSH_ADMIN_EMAIL`.

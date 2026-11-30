@@ -23,9 +23,9 @@ to open).
 | `MQTT_BROKER_1_PASSWORD` | unset | Subscriber password for broker 1. |
 | `MQTT_BROKER_2_URL`, `_USERNAME`, `_PASSWORD` | unset | The same for an optional second broker. A packet heard through both brokers is stored once. |
 | `MQTT_BROKER_1_NAME`, `MQTT_BROKER_2_NAME` | `mqtt1`, `mqtt2` | The name each broker is stored and shown under: on a packet's brokers, an observer's brokers, the broker filter and `GET /brokers`. 1 to 64 characters of `a-z`, `0-9`, `_` or `-`; the two must differ. Anything else stops startup. Data received before a change keeps its old name: a packet for good, an observer's broker list until the old name is 30 days unseen. |
-| `MQTT_BROKER_1_REBROADCAST`, `MQTT_BROKER_2_REBROADCAST` | unset | `true` when that broker is a rebroadcaster. Beacon then connects to it with MQTT 5 and reads the source of each message. Anything but `true` or `false` stops startup. See [Behind a rebroadcaster](#behind-a-rebroadcaster). |
-| `DOMAIN` | unset | The host observers and browsers reach the server at. The Docker stacks already set it for Caddy; the server reads the same value. Needed for [user accounts](#user-accounts) and for `polling.foreign_claims: check`. A scheme or trailing slash left on it is dropped. |
-| `WEB_DOMAIN` | unset | The web app's host when it is not `DOMAIN` (deployment type 2). Used for the links in mail. |
+| `MQTT_BROKER_1_REBROADCAST`, `MQTT_BROKER_2_REBROADCAST` | unset | `true` when that broker is a rebroadcaster. Beacon then connects to it with MQTT 5 and reads the source of each message. Unset or empty means `false`; a value that is not a boolean stops startup. See [Behind a rebroadcaster](#behind-a-rebroadcaster). |
+| `DOMAIN` | unset | The host observers and browsers reach the server at. The Docker stacks already set it for Caddy; the server reads the same value. Needed for [user accounts](#user-accounts) and for `polling.foreign_claims: check`. One host name, with an optional port; a scheme or trailing slash left on it is dropped. |
+| `WEB_DOMAIN` | unset | The web app's host when it is not `DOMAIN` (deployment type 2). Used for the links in mail and for the origin check on signed-in requests. |
 | `BEACON_API_KEY` | unset | Bearer key for `/api/v1/admin/*`. When set, even to an empty string, it replaces `auth.api_key` from the config file. See [Admin API key](#admin-api-key). |
 | `MESHMAPPER_API_KEY` | unset | Regional or grouped-region key for enabled MeshMapper imports. When set, even to an empty string, it replaces `meshmapper.api_key`. Missing keys leave imports unconfigured while Beacon keeps running. See [MeshMapper API key](#meshmapper-api-key). |
 | `BEACON_SECRET_KEY` | unset | 32 random bytes in base64. Seals the guest passwords of [telemetry requests](telemetry-requests.md). See [BEACON_SECRET_KEY](#beacon_secret_key). |
@@ -62,7 +62,7 @@ These are read by `docker-compose.yml` and Caddy. The server reads `DOMAIN` and 
 |---|---|---|
 | `DOMAIN` | Caddy and the server, both deployments | The public hostname Caddy serves and requests a certificate for. |
 | `WEB_DOMAIN` | Caddy and the server, type 2 server host only | The web frontend's hostname. Anything that is not `/api/*`, `/ws` or `/.well-known/beacon-push` is redirected there. |
-| `BEACON_WEB_IMAGE` | type 2 web host | The image to run, for example `ghcr.io/meshcore-beacon/beacon-web:2.0`. Keep its `X.Y` equal to the server's. |
+| `BEACON_WEB_IMAGE` | type 2 web host | The image to run, for example `ghcr.io/meshcore-beacon/beacon-web:2.3`. Keep its `X.Y` equal to the server's. |
 | `POSTGRES_PASSWORD` | the `db` service | Set in `docker-compose.yml`, not `.env`. It must match the password inside `POSTGRES_DSN`. |
 
 ## config.yaml
@@ -98,14 +98,14 @@ which ones to read.
 | `analytics` | How long hourly stats rollups are kept. Default 90 days. They outlive raw packets. | You want longer stats windows. |
 | `presence` | How observer and packet last-seen timestamps are batched before writing. | Rarely. |
 | `routes` | How long known routes are kept, with a shorter window for routes seen only a few times, and `reconfirm_rows_per_hour`: how many routes an hour are rechecked for a departed or now-ambiguous hop (default `81000`, run in 5-minute slices; `0` or omitted means the default). | Rarely. |
-| `websocket` | Connections per client, upgrade attempts per minute, the live-event send budget per connection, which other sites may open `/ws`, and `require_origin`: whether a client with no `Origin` needs a ticket from `/api/v1/ws-ticket` (off by default; on raises the minimum app version). | The web app is served from a different host than the API, real clients keep getting `lagged` notices from the send budget, or scripts with no `Origin` read the live feed. |
+| `websocket` | Connections per client, upgrade attempts per minute, the live-event send budget per connection, which other sites may open `/ws`, and `require_origin`: whether a client with no `Origin` needs a ticket from `/api/v1/ws-ticket` (off by default; BEACON Mobile sends one from 2.1.1, which the built-in minimum app version already covers). | The web app is served from a different host than the API, real clients keep getting `lagged` notices from the send budget, or scripts with no `Origin` read the live feed. |
 | `nodes` | When a node is marked stale, when it is deleted, the clock-drift threshold, and the optional foreign repeater flag. | You want `possiblyForeign` on repeaters. |
 | `observers` | Optional deletion of observers not seen for a long time. Off by default. | Rarely. |
-| `mobile` | `min_app_version`: the oldest BEACON Mobile release allowed to use this server. Older apps show an update screen. The server has a built-in floor (2.3.0 today); this can raise it, not lower it. | You need users on a newer app release. |
-| `web` | `min_web_version`: the oldest Beacon Web release allowed to use this server. Older web builds show a blocking "reload" screen. The server has a built-in floor (2.3.0 today); this can raise it, not lower it. | Your web container lags the server and you want stale browsers to reload. |
+| `mobile` | `min_app_version`: the oldest BEACON Mobile release allowed to use this server. Older apps show an update screen. The server has a built-in floor (2.3.4 today); this can raise it, not lower it. | You need users on a newer app release. |
+| `web` | `min_web_version`: the oldest Beacon Web release allowed to use this server. Older web builds show a blocking "reload" screen. The server has a built-in floor (2.3.4 today); this can raise it, not lower it. | Your web container lags the server and you want stale browsers to reload. |
 | `cors` | Browser cross-origin rules for REST: `allowed_origins`, `allowed_methods`, `allowed_headers`, `allow_credentials`, `max_age`. Default allows any origin, read-only methods, no credentials. | You are building an admin UI on another origin, or the web app is on another origin than the API and uses accounts (see [Same site](accounts.md#same-site-and-a-web-app-on-another-origin)). |
 | `cache` | Redis TTLs per response category. | Rarely. |
-| `ingest` | Only store packets from observers in listed countries or continents. | You run a regional instance and want to ignore the rest of the world. |
+| `ingest` | Only store packets from observers in listed countries (`allow_countries`), continents (`allow_continents`) or single IATAs (`allow_iatas`). An observer passes if it matches any of them. | You run a regional instance and want to ignore the rest of the world. |
 | `background` | How often cleanup, route retention and preset rebuilds run. `reconfirm` (default `1h`) sets the route retention run, which also clears stale neighbor edges; the route recheck itself always runs every 5 minutes at `routes.reconfirm_rows_per_hour`. | Rarely. |
 
 ### Things that stop startup
@@ -117,9 +117,10 @@ cannot honour. These are the ones people hit:
 - `server.trusted_proxies` entries that are not CIDRs. One host is `10.0.0.5/32`, not `10.0.0.5`.
 - `packets.retention` or `analytics.rollup_retention` under `24h`, or any negative duration
   (`observers.delete_after` is the exception: zero or negative turns it off).
-- MeshMapper refresh intervals outside their range: `scopes.refresh_interval` and
-  `repeaters.refresh_interval` 1h to 24h, `zones.refresh_interval` and
-  `channels.refresh_interval` 24h to 168h.
+- A MeshMapper refresh interval outside its range on an import that is enabled:
+  `scopes.refresh_interval` and `repeaters.refresh_interval` 1h to 24h, `zones.refresh_interval`
+  and `channels.refresh_interval` 24h to 168h. Also `meshmapper.zones.import_groups: true`
+  without `meshmapper.zones.enabled`.
 - A `borderFile` that is missing or not a valid GeoJSON Polygon or MultiPolygon Feature, or
   `nodes.mark_foreign: true` with no border source at all.
 - `display.temperature_unit` other than `c` or `f`, or `display.distance_unit` other than `metric` or `imperial`.
@@ -136,6 +137,17 @@ cannot honour. These are the ones people hit:
   `routes.reconfirm_rows_per_hour`.
   A negative `websocket.max_connections_per_ip` is not caught at startup and rejects every
   connection instead, so leave it at a positive number.
+- A `websocket.allowed_origins` entry that is not `scheme://host[:port]` or
+  `scheme://*.domain[:port]`, or an `ingest.allow_iatas` entry that is not a three-letter code.
+- A value out of range in `readmodels.fill`, `polling`, `accounts`, `mail`, `alerts` or `atlas`.
+  The sections below give each range. The removed keys `accounts.smtp` and `alerts.delivery`
+  also stop startup.
+- In the environment: `MQTT_BROKER_n_NAME` with characters outside `a-z`, `0-9`, `_` and `-`, two
+  brokers with the same name, `MQTT_BROKER_n_REBROADCAST` that is not a boolean, or a
+  `BEACON_SECRET_KEY` that does not decode to 32 bytes while telemetry requests are on.
+
+The error names the key. See
+[Startup fails on a config value](troubleshooting.md#startup-fails-on-a-config-value).
 
 ## Database pools and cost guards
 
@@ -278,9 +290,9 @@ upgrade, a repair, a failed verification), those pages answer `503` with `Retry-
 [Operations](operations.md#read-models-channel-messages-by-site).
 
 `readmodels.cmi.enabled: false` is the kill switch, for when you suspect the table serves wrong
-pages. It turns those pages off: they answer `503` until the key is `true` again. Pages that do
-not read the table (no `iatas`, `scope` with `since`, and `iatas` with `since` or `scope`
-across every channel) are not affected. The server still maintains and repairs the table, so
+pages. It turns those pages off: they answer `503` until the key is `true` again. That is every
+message page with `iatas`, and every page with `scope` and no `since`. Pages that do not read the
+table (no `iatas` and no `scope`, or `scope` with `since` and no `iatas`) are not affected. The server still maintains and repairs the table, so
 setting it back to `true` needs only a restart. Omitting the key means `true`. Like every key in
 this file, a change needs a restart.
 
@@ -362,8 +374,8 @@ broker that observers publish to directly; nothing about that connection changes
 ## Repeater polling
 
 The `polling` block turns on [Repeater polling](repeater-polling.md). It is off by default.
-Zero or omitted values use the default. A value out of range stops startup with an error naming
-the key.
+Zero or omitted values use the default, except `requests_per_user`, where `0` turns requests off.
+A value out of range stops startup with an error naming the key.
 
 | Key | Default | Range | What it does |
 |---|---|---|---|
@@ -425,8 +437,7 @@ A third mode, `portal`, exists for the project's own MeshMapper instance. It is 
 other deployments.
 
 `local` sends its mail through the top-level `mail` block, which email alerts share. It is checked only
-when `accounts.mode` is `local`. An `smtp` block left under `accounts` stops startup with a message saying it
-moved.
+when `accounts.mode` is `local`.
 
 | Key | Default | What it does |
 |---|---|---|

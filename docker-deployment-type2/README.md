@@ -37,15 +37,17 @@ docker-deployment-type2/
    nano .env
    ```
 
-   Set `DOMAIN` to the API hostname (`api.example.com`) and add one line this stack needs that
-   the all-in-one one does not:
+   Set `DOMAIN` to the API hostname (`api.example.com`) and uncomment or add the one line this
+   stack needs that the all-in-one stack does not:
 
    ```
    WEB_DOMAIN=beacon.example.com
    ```
 
-   Caddy redirects anything that is not `/api/*`, `/ws` or `/.well-known/beacon-push` to that host. The password inside
-   `POSTGRES_DSN` must match `POSTGRES_PASSWORD` in `docker-compose.yml`.
+   Caddy redirects anything that is not `/api/*`, `/ws` or `/.well-known/beacon-push` to that
+   host, and the server uses it for the links in account and alert mail. The stack does not start
+   without it. The password inside `POSTGRES_DSN` must match `POSTGRES_PASSWORD` in
+   `docker-compose.yml`.
 
    For MeshMapper imports, set `MESHMAPPER_API_KEY` in this server host's `.env`.
    Your local MeshMapper regional or grouped-region admin can generate the regional or
@@ -87,7 +89,7 @@ docker-deployment-type2/
    | Variable | Value |
    |---|---|
    | `DOMAIN` | the web hostname, `beacon.example.com` |
-   | `BEACON_WEB_IMAGE` | `ghcr.io/meshcore-beacon/beacon-web:latest` to follow releases like the server half does. To pin instead, pin both halves to the same release line, for example `:2.0` here and `beacon-server:2.0` in `server/docker-compose.yml`. |
+   | `BEACON_WEB_IMAGE` | `ghcr.io/meshcore-beacon/beacon-web:latest` to follow releases like the server half does. To pin instead, pin both halves to the same release line, for example `:2.3` here and `beacon-server:2.3` in `server/docker-compose.yml`. |
    | `VITE_API_BASE` | `https://api.example.com/api/v1` |
    | `VITE_WS_URL` | `wss://api.example.com/ws` |
 
@@ -107,7 +109,10 @@ docker-deployment-type2/
 ## How the two connect
 
 The browser talks to the API host directly; the web host only serves files. That is why the
-API host has to allow the web origin for WebSocket. REST CORS allows any origin by default.
+API host has to allow the web origin for WebSocket. REST CORS allows any origin by default,
+which covers the public pages. If you turn on [user accounts](../docs/accounts.md), signed-in
+requests cross origins too and need the `cors` settings in
+[Same site, and a web app on another origin](../docs/accounts.md#same-site-and-a-web-app-on-another-origin).
 Rate limits and connection caps work the same as in the all-in-one stack because each host's
 Caddy sets `X-Real-IP` and is trusted through `server.trusted_proxies`; see
 [Reverse proxy](../docs/reverse-proxy.md).

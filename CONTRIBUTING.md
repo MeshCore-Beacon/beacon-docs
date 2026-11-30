@@ -1,7 +1,7 @@
 # Contributing to Beacon
 
-Thank you for your interest in contributing. This page is the shared workflow for all three
-Beacon repositories:
+Thank you for your interest in contributing. This page is the shared workflow for every Beacon
+repository:
 
 - [beacon-docs](https://github.com/MeshCore-Beacon/beacon-docs), this repo: deployment,
   configuration and operator documentation.
@@ -11,14 +11,22 @@ Beacon repositories:
 - [beacon-web](https://github.com/MeshCore-Beacon/beacon-web): the frontend. Its own
   [CONTRIBUTING.md](https://github.com/MeshCore-Beacon/beacon-web/blob/main/CONTRIBUTING.md)
   covers TypeScript style, tests and the feature layout.
+- [beacon-flutter-app](https://github.com/MeshCore-Beacon/beacon-flutter-app): BEACON Mobile, the
+  iOS and Android app. Its own
+  [CONTRIBUTING.md](https://github.com/MeshCore-Beacon/beacon-flutter-app/blob/main/CONTRIBUTING.md)
+  covers Dart style, tests and app releases.
+- [beacon-push](https://github.com/MeshCore-Beacon/beacon-push): the push server that forwards
+  alerts to the app. Its own
+  [CONTRIBUTING.md](https://github.com/MeshCore-Beacon/beacon-push/blob/main/CONTRIBUTING.md)
+  covers what the relay may and may not do.
 
 Please read this before opening a PR anywhere.
 
 ## Before you start
 
-**Talk first for anything bigger than a small fix.** On beacon-server and beacon-web, open or
-comment on an issue before starting work, so maintainers can say if something is already in
-progress or out of scope. Issues are disabled on beacon-docs; for a docs restructure, a new
+**Talk first for anything bigger than a small fix.** On the code repos, open or comment on an
+issue before starting work, so maintainers can say if something is already in progress or out of
+scope. Issues are disabled on beacon-docs; for a docs restructure, a new
 deployment type or a correction you are unsure about, reach out on the
 [MeshCore Canada Discord](https://discord.gg/Gz3KvJx2hf). For typos, broken links and small
 clarifications, just open a PR.
@@ -33,24 +41,46 @@ appear to be unreviewed AI output may be closed without further comment.
 
 ## Branches
 
-Every Beacon repo, docs included:
+Every Beacon repo, docs included, has the same two branches:
 
-- `main` holds stable releases only and is protected. Never target it directly.
-- `dev` is active development. All PRs target `dev`.
+- `dev` is where all work lands. Contributors open pull requests against `dev`; maintainers
+  commit to it directly.
+- `main` holds releases only and is protected. It changes one way: a release pull request from
+  `dev` into `main`, merged as a merge commit by a maintainer. A check in every repo
+  (`main-source-guard.yml`) fails any pull request into `main` that does not come from that
+  repo's own `dev` branch, so never target `main` with a change.
 
 In beacon-docs, `main` describes the current release and `dev` describes what is coming next.
+The release steps are in [Releases and versioning](docs/releases.md).
 
 ## Workflow
 
-1. Fork, or create a branch from `dev`.
+1. Fork the repo and create a branch from `dev`.
 2. Make your change.
-3. Run that repo's checklist (below for docs; in each code repo's CONTRIBUTING for code).
-4. Open a pull request with a clear description of what changed and why, referencing any
-   related issue.
+3. Run that repo's checks (the table below).
+4. Open a pull request against `dev` with a clear description of what changed and why,
+   referencing any related issue.
+
+## Checks before you open a pull request
+
+CI runs these on every pull request. Run them first; each repo's own CONTRIBUTING explains them.
+
+| Repo | Run |
+|---|---|
+| beacon-server | `go build ./...`, `gofmt -l .` (must print nothing), `go vet ./...`, `go test ./...`, `govulncheck ./...`. After changing SQL under `db/`, `sqlc generate`. After changing a handler or an API type, `swag init -g cmd/beacon/main.go -o docs --parseInternal --parseDependency`; CI fails when the committed Swagger is out of date. |
+| beacon-web | `npm run build` (the only real typecheck), `npm run lint`, `npm test` |
+| beacon-flutter-app | `dart format --set-exit-if-changed .`, `flutter analyze`, `flutter test` |
+| beacon-push | `go build ./...`, `gofmt -l .` (must print nothing), `go vet ./...`, `go test -race ./...` |
+| beacon-docs | The [docs checklist](#checklist-before-opening-a-docs-pr) below |
+
+beacon-server's CI also runs a selected set of integration tests and query plan checks against
+PostgreSQL 16, which a plain `go test ./...` skips. If your change touches SQL, read the server's
+CONTRIBUTING for how to run them locally, and watch CI on your pull request.
 
 ## Running the full stack locally
 
-Most changes to either code repo are easier to check against the other one running next to it.
+Most changes to a client or to the server are easier to check against the other running next to
+it.
 
 **beacon-server**, with a throwaway PostgreSQL in Docker:
 
@@ -89,6 +119,19 @@ WebSocket, so beacon-server's same-origin rule is satisfied without touching its
 you would rather have the browser talk to `localhost:8080` directly, add
 `websocket: {allowed_origins: [http://localhost:5173]}` to the server's `config.yaml` instead.
 Open `http://localhost:5173`.
+
+**beacon-flutter-app**, against the same server:
+
+```bash
+git clone https://github.com/MeshCore-Beacon/beacon-flutter-app.git && cd beacon-flutter-app
+flutter pub get
+flutter run
+```
+
+The app has no built-in server. On first launch tap **Add server** and enter the address of
+your local beacon-server as the device sees it: your computer's LAN address (for example
+`http://192.168.1.20:8080`) on a phone, or `http://10.0.2.2:8080` on the Android emulator, where
+`localhost` is the emulator itself.
 
 ## Checklist before opening a docs PR
 

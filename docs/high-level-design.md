@@ -2,7 +2,7 @@
 
 A real-time packet analyzer and observer-of-observers for the MeshCore network. Beacon watches the mesh from above. It passively listens to MQTT brokers, decoding LoRa packets, mapping observer health and node firmware capabilities, and surfacing the network's pulse to web and mobile clients.
 
-This is the single source of truth for the project; sub-documents (deployment, repo layout, frontend specs) reference back to this.
+This page is the overview of how Beacon is built and why. The detail lives in the pages it links to: the [API contract](api-contract.md) for every endpoint and field, [Configuration](configuration.md) for every setting, and [Operations](operations.md) for running it. Where a default or a field name here disagrees with those pages or with the code, they are right and this page is behind.
 
 ---
 
@@ -33,17 +33,18 @@ This is the single source of truth for the project; sub-documents (deployment, r
 - **Web client:** React 19 + Vite + TypeScript + Tailwind 4 + TanStack Query/Virtual, MapLibre GL for the map, ECharts for analytics charts, i18next for translations
 - **Mobile client:** Flutter (native iOS + Android)
 - **Edge:** Caddy for TLS and reverse proxy
-- **Deployment:** Docker Compose with five services (app, db, redis, web, caddy)
+- **Deployment:** Docker Compose with five services (app, db, redis, web, caddy), or the same split over two hosts
 - **Observability:** structured `slog` logs (text or JSON); opt-in, time-boxed CPU profiles written to a private directory ([CPU profiling](profiling.md)). There is no HTTP profiling endpoint.
-- **MQTT brokers:** mqtt1.meshcore.ca + mqtt2.meshcore.ca over WSS, Role 2 SUBSCRIBER account auth (see Broker authentication below)
+- **MQTT brokers:** one or two MeshCore brokers over WSS, each with a Role 2 SUBSCRIBER account (see Broker authentication below). The public instances read mqtt1.meshcore.ca and mqtt2.meshcore.ca. A broker can also be a rebroadcaster that forwards from other brokers (see [Source brokers](#source-brokers)).
+- **Outbound, all optional:** an SMTP server for account and alert mail, the MeshCore Beacon push server for push alerts, and the MeshMapper API for imports
 
 ### Flow
 
-The single Go binary connects to both MeshCore MQTT brokers over WSS with SUBSCRIBER credentials. It decodes each incoming packet, dedupes via a content-based packet hash (plus UNIQUE constraint on observations across both brokers), writes to Postgres, updates Redis caches, and fans out to connected WebSocket clients via internal Go channels.
+The single Go binary connects to its MQTT brokers (one or two) over WSS with SUBSCRIBER credentials. It decodes each incoming packet, dedupes via a content-based packet hash (plus a UNIQUE constraint that keeps one observation per observer and packet, whichever broker delivers it), writes to Postgres, updates Redis caches, and fans out to connected WebSocket clients via internal Go channels.
 
 The same binary serves REST API endpoints for historical queries, hitting Redis first and falling back to Postgres on misses. Caddy terminates TLS and reverse-proxies HTTP and WebSocket traffic to the Go binary. Web and mobile clients connect through Caddy.
 
-Three optional paths are not in the diagram below. With repeater polling on, observer firmware calls the same binary over HTTPS at `/api/guest-polling` for its policy and role, and publishes claims and readings on the brokers alongside packets. With accounts on, clients sign in under `/api/v1/auth` and `/api/v1/me`. With push alerts on, the binary makes outbound calls to the push server. See [Accounts, polling, telemetry requests and alerts](#accounts-polling-telemetry-requests-and-alerts).
+Three optional paths are not in the diagram below. With repeater polling on, observer firmware calls the same binary over HTTPS at `/api/guest-polling` for its policy and role, and publishes claims and readings on the brokers alongside packets. With accounts on, clients sign in under `/api/v1/auth` and `/api/v1/me`. With alerts on, the binary sends mail through your SMTP server and makes outbound calls to the push server. See [Accounts, polling, telemetry requests and alerts](#accounts-polling-telemetry-requests-and-alerts).
 
 ### Diagram
 
@@ -171,29 +172,34 @@ Long-range LoRa propagation means the same physical node can be heard from multi
 
 ### Observer types and detection
 
-An "observer" in this system is any client that authenticates to the MeshCore MQTT broker with its own MeshCore keypair and publishes packets. Observers come in several distinct forms, each with their own quirks:
+An "observer" in this system is any client that authenticates to the MeshCore MQTT broker with its own MeshCore keypair and publishes packets. Observers come in several forms: a repeater running MQTT-enabled firmware, a script or bridge connected to a radio over serial, a Home Assistant plugin talking to a companion device, and others.
 
-| Type code                 | Description                                                                    |
-|---------------------------|--------------------------------------------------------------------------------|
-| `meshcore-ha`             | Home Assistant plugin talking to a companion device                            |
-| `meshcore-repeater-mqtt`  | Repeater running MQTT-enabled firmware (e.g. EastMesh `*_repeater_mqtt` builds)|
-| `mctomqtt`                | Python script connected to a repeater via serial                               |
-| `meshcore-terminal`       | Companion device addressed by a host program                                   |
-| `pymc`                    | Raspberry Pi acting as a repeater, publishing via MQTT                         |
-| `unknown`                 | Fallback when no identifying signal is present                                 |
+The observer's type is free text that the observer reports about itself. Beacon does not keep a fixed list.
 
-Each client identifies itself differently. The detection sources, in priority order:
-1. Explicit `client_type` or `software` field in the observer's `/status` payload
-2. Recognizable signature in `/status` metadata structure (e.g. specific keys only one client emits)
-3. JWT claims at authentication time (if the broker forwards them through)
-4. Manual override via the config file
+1. A new observer starts as `unknown`.
+2. When its `/status` message has a `source` field, the type is that value with any path prefix and version suffix removed: `meshcore-dev/meshcore-ha` becomes `meshcore-ha`, and `meshcoretomqtt:1.1.0` becomes `meshcoretomqtt`.
+3. With no `source`, the type is the raw `client_version` string, which is how custom firmware usually shows up.
 
-Observers publish to three subtopics under `meshcore/{IATA}/{pubkey}/`:
-- `/packets`: the raw packet stream we use for everything else
-- `/status`: periodic observer health (battery, uptime, queue depth, radio stats, software identity)
-- `/internal`: PII (owner email/name from JWT). Admin-only on the broker. We use Role 2 so we do not subscribe to `/internal`.
+A status message that carries neither leaves the stored type alone, so a known type is never downgraded to `unknown`. The observer list can be filtered by type, and the API returns the distinct types it has seen.
 
-The ingest service subscribes to `meshcore/#` and routes by subtopic. Packets go to the observation pipeline; status messages update the observer row.
+Observers publish under `meshcore/{IATA}/{pubkey}/`:
+
+| Subtopic | What Beacon does with it |
+|---|---|
+| `packets` | The raw packet stream. Decode, dedupe, store, stream. |
+| `status` | Periodic observer health (battery, uptime, queue depth, radio stats, software identity). Updates the observer row and its telemetry history. |
+| `neighbors` | The observer's zero-hop neighbour list. Updates `node_neighbors`. |
+| `polling` | A repeater polling claim. Handled only with `polling.enabled`. |
+| `telemetry`, `battery` | A repeater reading from polling, in the current and the older format. Handled only with `polling.enabled`. |
+| `internal` | PII (owner email and name from the broker login). Admin-only on the broker. Beacon uses Role 2 and ignores it. |
+
+The ingest service subscribes to `meshcore/#` and routes by subtopic. [Getting packets in](getting-packets-in.md#topics) has the operator's view of the same table.
+
+### Source brokers
+
+Each broker connection has a name, `mqtt1` and `mqtt2` unless `MQTT_BROKER_n_NAME` sets another. The name is stored on every observation (`source_broker`), on the packet (`brokers`, every broker it arrived through) and per observer (`observer_brokers`), and the clients show it as a badge and a filter.
+
+A connection marked `MQTT_BROKER_n_REBROADCAST=true` reads a rebroadcaster: a broker that forwards what other MeshCore brokers carry. Beacon then connects with MQTT 5 and reads two user properties the rebroadcaster sets on each message, `source-broker` (a short name) and `source-host` (the host the message first arrived on). The stored broker name becomes the source broker's, so one connection can show many brokers. The source host is what lets repeater polling tell which broker an older observer's claim came through. A message without the properties is still accepted under the connection's own name. See [Behind a rebroadcaster](configuration.md#behind-a-rebroadcaster).
 
 ### Node firmware capability detection
 
@@ -230,16 +236,16 @@ We use **`github.com/meshcore-go/meshcore-go`** (MIT, pure Go, v1.0.8) for all p
 - **`PacketHash()`** computes the canonical content-based dedup hash: SHA256(payload_type + [path_length for traces] + payload) truncated to 8 bytes. Matches the firmware's `Packet::calculatePacketHash`. This is exactly the `packet_hash` column in our `packets` table.
 - **`PathHashes()`** returns the per-hop hashes already split by hash_size, ready to feed into our path resolution function
 - **Per-payload-type sub-packages** for all 13 payload types: `Advert`, `TextMessage`, `GroupText`, `Trace`, `Ack`, `MultiPart`, `Path`, `Control`, `Request`, `Response`, `AnonReq`, `GroupData`, `RawCustom`
-- **`crypto.go`** provides everything needed for group chat decryption with our `channel_keys` table: `DeriveSharedSecret`, `EncryptThenMAC`, `MACThenDecrypt`, AES-128-ECB
+- **`crypto.go`** provides everything needed for group chat decryption with our channel keys: `DeriveSharedSecret`, `EncryptThenMAC`, `MACThenDecrypt`, AES-128-ECB
 - **`identity.go`** handles Ed25519 keys and signature verification on adverts
 - **`region.go`** derives MeshCore radio region keys and transport codes
 - Each source file has a `_test.go` counterpart; the library is well-tested
 
-What our wrapper code still needs to do:
+What our wrapper code does around it:
 - Subscribe to MQTT and pass hex payloads through `PacketFromBytes`
 - Map the decoded `*Packet` and per-payload structs into our DB rows (packets, packet_observations, nodes, channel_messages)
 - Apply our capability detection logic from `PathHashes()` against the observer's IATA
-- Maintain our channel_keys table and pass keys to `GroupText.Decrypt` when needed
+- Keep the channel keys (from `config.yaml` and the MeshMapper import) and pass them to `GroupText.Decrypt` when needed
 - Compute and store the `packet_hash` returned by `PacketHash()`
 
 What we don't need to use from the library:
@@ -273,6 +279,11 @@ Reference: `github.com/michaelhart/meshcore-decoder` (TypeScript, used by letsme
 
 ## Database schema
 
+The DDL below shows the core tables: the columns, keys and indexes as they stand after migration
+`097`, without storage settings. It is a reading aid, not something to run. The schema itself is the
+numbered migration files in beacon-server's `db/migrations/`, which the server applies at startup.
+The tables left out are listed after the block.
+
 ```sql
 -- ============================================================
 -- IATA CODES (the primary geographic grouping)
@@ -286,7 +297,8 @@ CREATE TABLE iata_codes (
   display_name  TEXT,
   approx_lat    DOUBLE PRECISION,
   approx_lng    DOUBLE PRECISION,
-  added_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  added_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  border        JSONB                  -- outline for the border map, from a border file or MeshMapper
 );
 
 -- ============================================================
@@ -308,7 +320,8 @@ CREATE TABLE regions (
   center_lng    DOUBLE PRECISION,
   zoom_level    INT DEFAULT 8,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  imported      BOOLEAN NOT NULL DEFAULT FALSE   -- true for a region made from a MeshMapper zone group
 );
 
 -- Many-to-many association between regions and IATAs
@@ -319,29 +332,19 @@ CREATE TABLE region_iatas (
   PRIMARY KEY (region_id, iata)
 );
 
-CREATE INDEX idx_region_iatas_iata ON region_iatas(iata);
-
 -- ============================================================
 -- OBSERVERS
 -- ============================================================
 
 -- An observer is any client that authenticates to the MeshCore MQTT broker with a
--- MeshCore keypair and publishes packets. Observer clients identify themselves with
--- a string like "{stream}/{client}:{version}" or "{stream}/{version}". Known types:
---   meshcoretomqtt           - Python script connected to a repeater via serial
---   meshcore                 - Firmware-native MQTT publisher (the repeater itself)
---   meshcore-dev             - Same as above but on the dev firmware stream
---   meshcore-ha              - Home Assistant plugin talking to a companion
---   meshcore-packet-capture  - Standalone Python packet-capture observer
---   meshcore-custom-repeater - Custom repeater builds
---   pymc                     - Raspberry Pi acting as a repeater, publishing via MQTT
---   meshcore-terminal        - Companion device addressed by a host program
---   unknown                  - Fallback when we can't determine
+-- MeshCore keypair and publishes packets. observer_type is free text taken from the
+-- observer's /status message (see "Observer types and detection"), for example
+-- "meshcoretomqtt" or "meshcore-ha". A new observer starts as "unknown".
 CREATE TABLE observers (
   id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   public_key        BYTEA UNIQUE NOT NULL,
   display_name      TEXT,                  -- best-effort name from /status or packets
-  observer_type     TEXT,                  -- one of the codes above; NULL until determined
+  observer_type     TEXT,
   software_version  TEXT,                  -- version of the observer client (script or native firmware)
   -- Hardware and MeshCore firmware of the underlying repeater (for non-native observers
   -- this is the connected device, not the observer process). All from /status.
@@ -361,25 +364,29 @@ CREATE TABLE observers (
   first_seen        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_seen         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   observation_count BIGINT DEFAULT 0,
-  metadata          JSONB                  -- raw JWT claims and other auth-time data
+  metadata          JSONB,
+  region_scope      TEXT,                  -- the observer's own transport scope, from its /neighbors report
+  last_iata         CHAR(3),               -- the IATA it last published packets under
+  last_iata_at      TIMESTAMPTZ
 );
 
-CREATE INDEX idx_observers_last_seen ON observers(last_seen DESC);
-CREATE INDEX idx_observers_pubkey ON observers(public_key);
-CREATE INDEX idx_observers_type ON observers(observer_type) WHERE observer_type IS NOT NULL;
+CREATE INDEX idx_observers_last_iata ON observers(last_iata) WHERE last_iata IS NOT NULL;
 
 -- Which broker(s) we've seen each observer publishing to.
 -- An observer can be configured to publish to multiple brokers simultaneously.
+-- broker_name is the connection's name ("mqtt1", "mqtt2", or MQTT_BROKER_n_NAME), or
+-- behind a rebroadcaster the name of the broker the message first arrived on.
 CREATE TABLE observer_brokers (
   observer_id     UUID NOT NULL REFERENCES observers(id) ON DELETE CASCADE,
-  broker_name     TEXT NOT NULL,           -- "mqtt1", "mqtt2"
+  broker_name     TEXT NOT NULL,
   first_seen      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_seen       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_packet_at  TIMESTAMPTZ,             -- last actual /packets message via this broker
-  auth_ok         BOOLEAN DEFAULT TRUE,    -- false if recent connections failed auth
+  auth_ok         BOOLEAN DEFAULT TRUE,
   PRIMARY KEY (observer_id, broker_name)
 );
 
+-- Not written today; an observer's place is its last_iata.
 CREATE TABLE observer_locations (
   observer_id   UUID NOT NULL REFERENCES observers(id) ON DELETE CASCADE,
   iata          CHAR(3) REFERENCES iata_codes(iata),
@@ -391,16 +398,16 @@ CREATE TABLE observer_locations (
 
 CREATE INDEX idx_observer_locations_recent ON observer_locations(observer_id, reported_at DESC);
 
--- Time series of observer telemetry, one row per /status message.
--- Subject to the same retention policy as packet_observations.
+-- Time series of observer telemetry: one row per stored /status snapshot, at most one per
+-- telemetry.resolution (default 15m) for each observer. Kept for telemetry.retention.
 -- Used to graph metrics over time on the observer detail page.
 CREATE TABLE observer_telemetry (
   id                  BIGSERIAL PRIMARY KEY,
   observer_id         UUID NOT NULL REFERENCES observers(id) ON DELETE CASCADE,
   reported_at         TIMESTAMPTZ NOT NULL,
   battery_voltage_mv  INT,
-  airtime_tx_secs      REAL,
-  airtime_rx_secs      REAL,
+  airtime_tx_secs     REAL,
+  airtime_rx_secs     REAL,
   noise_floor_db      REAL,
   uptime_seconds      BIGINT,
   queue_length        INT,
@@ -450,6 +457,7 @@ CREATE TABLE nodes (
   -- These map to MeshCore firmware features that landed in known releases.
   supports_multibyte_paths  BOOLEAN NOT NULL DEFAULT FALSE,  -- seen in 2 or 3 byte regular packet paths (firmware 1.14.0+)
   supports_multibyte_traces BOOLEAN NOT NULL DEFAULT FALSE,  -- seen in 2 or 4 byte trace paths (firmware 1.11.0+)
+  default_scope_id INT REFERENCES transport_scopes(id),
   -- Derived minimum firmware version from the capability flags above.
   -- Reports the strongest minimum we can prove from direct observation.
   min_firmware_version TEXT GENERATED ALWAYS AS (
@@ -461,16 +469,15 @@ CREATE TABLE nodes (
   ) STORED,
   first_seen      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_seen       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  metadata        JSONB                  -- raw appData from advert
+  radio_freq_mhz  REAL,
+  radio_sf        SMALLINT,
+  radio_bw_khz    REAL,
+  metadata        JSONB,                 -- raw appData from advert
+  -- How far the node's advert timestamp was from server time, for the newest advert and
+  -- the one before it. node_clock_drifts keeps the last 16 for the clock alert.
+  device_clock_drift_seconds BIGINT,
+  prev_clock_drift_seconds   BIGINT
 );
-
-CREATE INDEX idx_nodes_type_last_seen ON nodes(node_type, last_seen DESC);
-CREATE INDEX idx_nodes_location ON nodes(latitude, longitude)
-  WHERE latitude IS NOT NULL AND longitude IS NOT NULL;
-CREATE INDEX idx_nodes_pubkey ON nodes(public_key);
-CREATE INDEX idx_nodes_multibyte_paths  ON nodes(supports_multibyte_paths)  WHERE supports_multibyte_paths;
-CREATE INDEX idx_nodes_multibyte_traces ON nodes(supports_multibyte_traces) WHERE supports_multibyte_traces;
-CREATE INDEX idx_nodes_min_firmware ON nodes(min_firmware_version) WHERE min_firmware_version IS NOT NULL;
 
 -- Tracks which IATAs have heard each node. A node can be heard from many IATAs
 -- (e.g. a Vancouver repeater heard by observers in both YVR and YYJ).
@@ -483,7 +490,7 @@ CREATE TABLE node_iatas (
   PRIMARY KEY (node_id, iata)
 );
 
-CREATE INDEX idx_node_iatas_iata ON node_iatas(iata, last_heard DESC);
+CREATE INDEX idx_node_iatas_iata ON node_iatas(iata);
 
 -- Pre-computed 4-byte prefix of each node's hash, per IATA they've been heard in.
 -- The single 4-byte prefix covers all path hash sizes used by MeshCore (1, 2, 3, or 4 bytes).
@@ -509,32 +516,47 @@ CREATE INDEX idx_short_ids_p4 ON node_short_ids(iata, prefix_4);
 
 CREATE TABLE packets (
   packet_hash             BYTEA PRIMARY KEY,    -- content-based hash from decoder
-  header_byte             SMALLINT NOT NULL,    -- raw header byte (VVPPPPRR bit-packed)
-  payload_type            SMALLINT NOT NULL,    -- 0x00..0x0F, bits 2-5 of header
+  payload_type            SMALLINT NOT NULL CHECK (payload_type BETWEEN 0 AND 15),  -- bits 2-5 of header
   payload_version         SMALLINT NOT NULL,    -- bits 6-7 of header
-  route_type              SMALLINT NOT NULL,    -- bits 0-1 of header (set by sender)
+  route_type              SMALLINT NOT NULL CHECK (route_type BETWEEN 0 AND 3),     -- bits 0-1 of header
   -- Transport codes (only present for TRANSPORT_FLOOD or TRANSPORT_DIRECT)
   transport_codes_present BOOLEAN DEFAULT FALSE,
   region_code             INT,                  -- uint16 LE, optional
   sub_region_code         INT,                  -- uint16 LE, optional
+  scope_id                INT REFERENCES transport_scopes(id),  -- the transport scope the codes matched, if any
   -- Content
   origin_pubkey           BYTEA,                -- if extractable (e.g. from advert payload)
   raw_payload             BYTEA NOT NULL,
+  raw_header              BYTEA NOT NULL,       -- the header byte, then the transport codes when present
   parsed_payload          JSONB,                -- decoded structured data
   decrypted               BOOLEAN DEFAULT FALSE,
   channel_hash            BYTEA,                -- 1-byte channel ID, if group/channel packet
+  trace_tag               BYTEA,                -- the trace's tag, if a trace packet
   first_heard_at          TIMESTAMPTZ NOT NULL,
   last_heard_at           TIMESTAMPTZ NOT NULL,
-  observation_count       INT DEFAULT 0         -- denormalized count for UI
+  observation_count       BIGINT NOT NULL DEFAULT 0,   -- denormalized count for UI
+  brokers                 TEXT[] NOT NULL DEFAULT '{}' -- brokers the packet arrived through; empty for packets stored before this column
 );
 
 CREATE INDEX idx_packets_first_heard_brin ON packets USING BRIN (first_heard_at);
+CREATE INDEX idx_packets_last_heard ON packets(last_heard_at DESC);
+CREATE INDEX idx_packets_last_heard_hash ON packets(last_heard_at DESC, packet_hash DESC);
 CREATE INDEX idx_packets_payload_type ON packets(payload_type, first_heard_at DESC);
 CREATE INDEX idx_packets_route_type ON packets(route_type, first_heard_at DESC);
+CREATE INDEX idx_packets_type_last_heard ON packets(payload_type, route_type, last_heard_at DESC, packet_hash DESC);
 CREATE INDEX idx_packets_origin ON packets(origin_pubkey, first_heard_at DESC)
+  WHERE origin_pubkey IS NOT NULL;
+CREATE INDEX idx_packets_origin_last_heard ON packets(origin_pubkey, last_heard_at DESC)
   WHERE origin_pubkey IS NOT NULL;
 CREATE INDEX idx_packets_channel ON packets(channel_hash, first_heard_at DESC)
   WHERE channel_hash IS NOT NULL;
+CREATE INDEX idx_packets_scope ON packets(scope_id) WHERE scope_id IS NOT NULL;
+CREATE INDEX idx_packets_scope_last_heard ON packets(scope_id, last_heard_at DESC, packet_hash DESC)
+  INCLUDE (payload_type, route_type, first_heard_at) WHERE scope_id IS NOT NULL;
+CREATE INDEX idx_packets_trace_tag ON packets(trace_tag) WHERE trace_tag IS NOT NULL;
+CREATE INDEX idx_packets_heard_inverted ON packets(first_heard_at)
+  INCLUDE (last_heard_at, packet_hash, payload_type, route_type, scope_id)
+  WHERE (first_heard_at > last_heard_at) IS TRUE;
 
 -- ============================================================
 -- PACKET OBSERVATIONS (per-observer hearings)
@@ -561,37 +583,47 @@ CREATE TABLE packet_observations (
   bandwidth_khz       REAL,
   coding_rate         SMALLINT,
   -- Origin tracking
-  source_broker       TEXT,                 -- "mqtt1" or "mqtt2"
-  -- Full wire-format bytes as received by this observer (header + optional transport
-  -- codes + path_length_byte + path_bytes + payload). Differs per observation because
-  -- path bytes accumulate as the packet hops through repeaters.
-  raw_packet          BYTEA NOT NULL,
-  -- Dedup across both brokers
-  UNIQUE (packet_hash, observer_id, heard_at)
+  source_broker       TEXT,                 -- the broker this hearing arrived through
+  payload_type        SMALLINT,             -- copy of the packet's type, for per-observer queries
+  airtime_ms          REAL,                 -- time on air; NULL when the observer never reported usable radio settings
+  -- One hearing per observer per packet, whichever broker delivers it first
+  UNIQUE (packet_hash, observer_id)
 );
 
-CREATE INDEX idx_observations_heard_brin ON packet_observations USING BRIN (heard_at);
+CREATE INDEX idx_observations_heard ON packet_observations(heard_at);
 CREATE INDEX idx_observations_iata_heard ON packet_observations(iata, heard_at DESC);
 CREATE INDEX idx_observations_observer ON packet_observations(observer_id, heard_at DESC);
 CREATE INDEX idx_observations_packet ON packet_observations(packet_hash);
+CREATE INDEX idx_observations_adverts ON packet_observations(observer_id, id) WHERE payload_type = 4;
+CREATE INDEX idx_observations_route_evidence ON packet_observations
+  (iata, hash_size, decode(md5(path_bytes), 'hex'), heard_at DESC, id DESC)
+  WHERE path_bytes IS NOT NULL AND payload_type IS NOT NULL AND payload_type <> 9 AND hop_count >= 2;
 
 -- ============================================================
 -- CHANNELS AND CHAT MESSAGES (group text)
 -- ============================================================
 
+-- A 1-byte channel hash is shared by many channels, so a channel is identified by its
+-- hash together with the fingerprint of its key. One row with no fingerprint per hash
+-- holds the messages no known key decrypts.
 CREATE TABLE channels (
-  id            SERIAL PRIMARY KEY,
-  channel_hash  BYTEA UNIQUE NOT NULL,
-  name          TEXT,
-  is_hashtag    BOOLEAN DEFAULT FALSE,
-  is_public     BOOLEAN DEFAULT FALSE,
-  key_known     BOOLEAN DEFAULT FALSE,
-  first_seen    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  last_seen     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  message_count BIGINT DEFAULT 0
+  id              SERIAL PRIMARY KEY,
+  channel_hash    BYTEA NOT NULL,
+  key_fingerprint BYTEA,
+  name            TEXT,
+  hashtag         TEXT UNIQUE,
+  is_hashtag      BOOLEAN DEFAULT FALSE,
+  is_public       BOOLEAN DEFAULT FALSE,
+  key_known       BOOLEAN DEFAULT FALSE,
+  first_seen      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  message_count   BIGINT NOT NULL DEFAULT 0,
+  UNIQUE (channel_hash, key_fingerprint)
 );
 
-CREATE INDEX idx_channels_last_seen ON channels(last_seen DESC);
+CREATE INDEX idx_channels_hash ON channels(channel_hash);
+CREATE UNIQUE INDEX idx_channels_hash_no_key ON channels(channel_hash) WHERE key_fingerprint IS NULL;
+CREATE INDEX idx_channels_hashtag ON channels(hashtag) WHERE hashtag IS NOT NULL;
 
 -- Which IATAs each channel has been heard in, maintained at ingest and
 -- pruned on the packet retention cutoff. Backs the channel list IATA
@@ -604,8 +636,6 @@ CREATE TABLE channel_iatas (
   PRIMARY KEY (channel_hash, iata)
 );
 
-CREATE INDEX idx_channel_iatas_iata ON channel_iatas(iata, last_heard DESC);
-
 CREATE TABLE trace_iatas (
   trace_tag  BYTEA NOT NULL,
   iata       CHAR(3) NOT NULL REFERENCES iata_codes(iata) ON DELETE CASCADE,
@@ -613,21 +643,23 @@ CREATE TABLE trace_iatas (
   PRIMARY KEY (trace_tag, iata)
 );
 
-CREATE INDEX idx_trace_iatas_iata ON trace_iatas(iata, last_heard DESC);
+CREATE INDEX idx_trace_iatas_iata ON trace_iatas(iata);
 
--- Channel decryption keys, loaded from the server config file on startup.
--- Adding or rotating a key requires updating the config and restarting.
+-- Not written today. Channel keys are held in memory: the ones in config.yaml are read
+-- at startup (adding or rotating one needs a restart) and MeshMapper's are swapped in as
+-- they are imported. A channel row keeps only its key's fingerprint.
 CREATE TABLE channel_keys (
-  channel_id INT PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
-  key_bytes  BYTEA NOT NULL,
-  added_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  added_by   TEXT          -- "config" or, in the future, an admin user identifier
+  channel_id      INT PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+  key_bytes       BYTEA NOT NULL,
+  key_fingerprint BYTEA NOT NULL,
+  added_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  added_by        TEXT
 );
 
 CREATE TABLE channel_messages (
   id            BIGSERIAL PRIMARY KEY,
   channel_id    INT NOT NULL REFERENCES channels(id),
-  packet_hash   BYTEA NOT NULL REFERENCES packets(packet_hash),
+  packet_hash   BYTEA NOT NULL REFERENCES packets(packet_hash) ON DELETE CASCADE,
   sender_name   TEXT,             -- decrypted, from message body
   sender_pubkey BYTEA,            -- if known/resolvable
   content       TEXT,             -- decrypted message body
@@ -636,6 +668,8 @@ CREATE TABLE channel_messages (
 );
 
 CREATE INDEX idx_channel_messages_channel ON channel_messages(channel_id, sent_at DESC);
+CREATE INDEX idx_channel_messages_channel_id ON channel_messages(channel_id, id DESC);
+CREATE INDEX idx_channel_messages_sent ON channel_messages(sent_at);
 CREATE INDEX idx_channel_messages_sent_brin ON channel_messages USING BRIN (sent_at);
 
 -- ============================================================
@@ -650,6 +684,19 @@ CREATE INDEX idx_channel_messages_sent_brin ON channel_messages USING BRIN (sent
 -- `analytics_rollup_hours` tracks each hour as missing, complete or partial.
 -- Full contract: beacon-server docs/historical-stats.md.
 ```
+
+Tables not shown above:
+
+| Area | Tables |
+|---|---|
+| Routes and neighbours | `known_routes` (resolved multi-hop paths per IATA), `node_neighbors` (links between nodes, from trace hops and observers' `/neighbors` reports) |
+| Traces | `trace_tags` (one summary row per trace tag) |
+| Transport scopes | `transport_scopes`, `observer_scopes`, `channel_config_scopes` |
+| Read models for region pages | `packet_sites` (one row per packet and IATA that heard it), `channel_message_iatas` (the same for channel messages). See [Operations](operations.md#read-models-packets-by-site). |
+| Hourly rollups | The `analytics_hourly_*` tables and their bookkeeping (`analytics_rollup_hours`, `analytics_dirty_hours`, `analytics_state`, `analytics_raw_state`) |
+| MeshMapper imports | `meshmapper_scope_catalogues`, `meshmapper_zone_lists`, `meshmapper_zone_boundaries`, `meshmapper_channel_catalogues`, `meshmapper_channel_members`, `meshmapper_repeater_sources`, `meshmapper_repeaters` |
+| Housekeeping | `background_state` (positions and watermarks of background jobs), `accounts` (operator records for the admin API, not user accounts) |
+| Accounts, polling, requests and alerts | Listed under [Accounts, polling, telemetry requests and alerts](#accounts-polling-telemetry-requests-and-alerts) |
 
 ---
 
@@ -697,12 +744,16 @@ Optional, all under `meshmapper:` and off by default. Refreshes need a MeshMappe
 `MESHMAPPER_API_KEY`; see [MeshMapper API key](configuration.md#meshmapper-api-key).
 
 - `scopes` imports each known IATA's transport scope names from its MeshMapper site
-  (`get_scopes.php`). Manual `scopes:` stay authoritative. Refresh `1h`–`24h`.
+  (`get_scopes.php`). Manual `scopes:` stay authoritative. Refresh `1h` to `24h`, default `24h`.
 - `zones` imports each IATA's boundary (`get_geojson.php`), overriding `iatas.*.borderFile` on the
   border map and for `nodes.mark_foreign`. `import_groups` turns MeshMapper zone groups into
-  regions. Refresh `24h`–`168h`.
+  regions. Refresh `24h` to `168h`, default `24h`.
 - `channels` imports each IATA's public hashtag channels (`get_channels.php`); each key is checked
-  against its name before use and history is backfilled when a key first appears. Refresh `24h`–`168h`.
+  against its name before use and history is backfilled when a key first appears. Refresh `24h` to
+  `168h`, default `24h`.
+- `repeaters` imports the site details MeshMapper admins entered for each repeater
+  (`get_repeaters.php`: power, hardware, antenna, heights, notes, confirmed scopes), shown on node
+  detail and matched by full public key. Refresh `1h` to `24h`, default `6h`.
 
 Sources are discovered per known IATA from MeshMapper's per-country zone list; there is nothing to
 list by hand. Imports and ETags persist in Postgres, and a failed refresh keeps the last good data.
@@ -710,28 +761,77 @@ Out-of-range intervals fail startup.
 
 ### Accounts, polling, telemetry requests and alerts
 
-Added in 2.3.0, all off by default. Each has its own page; this is only how they fit together.
+All optional and off by default. They arrived in 2.3.0 and grew through 2.3.4. Each has its own
+page; this is only how they fit together.
 
 - **[User accounts](accounts.md).** `accounts.mode: local` gives sign-up by email, sessions and
-  password reset. Routes are under `/api/v1/auth` and `/api/v1/me`. Account mail goes out through the `mail` block.
+  password reset. Routes are under `/api/v1/auth` and `/api/v1/me`. The web app signs in with a
+  session cookie; the mobile app opens the server's web sign-in page and gets its own app token
+  back. Account mail goes out through the `mail` block, and its links use the server's public
+  address from `DOMAIN` (or `WEB_DOMAIN` when the web app is on another host).
 - **Atlas sync.** A signed-in user's Atlas is stored on the server and follows the account
   ([Atlas](atlas.md#sync-to-an-account)).
 - **[Repeater polling](repeater-polling.md).** Observer firmware asks Beacon for its policy and
   role over HTTPS (`/api/guest-polling/policy` and `/owners`), publishes a claim of the repeaters
   it can poll and then the readings, both over MQTT. Beacon elects one poller per repeater every
   minute and stores the readings. It never talks to a repeater itself.
+  - *Readings.* A reading carries battery, temperature and the repeater's counters. From 2.3.4 it
+    also carries whatever sensor channels the repeater sends (humidity, pressure, gas, power
+    monitors), decoded when the reading is stored into `repeater_readings.sensors`. Node telemetry
+    returns them as `sensors`, and `/api/v1/info` says so with `features.sensors`.
+  - *Trust.* Only trusted readings are charted and alerted on: the observer was assigned to the
+    repeater, and Beacon had itself heard the repeater directly through that observer.
+  - *Own, foreign and local observers.* By default every claim is treated as this server's own.
+    With `polling.foreign_claims: check`, a claim is the server's own only when its signed
+    `poll_url` names this server's `DOMAIN`, or, for older firmware, when a rebroadcaster says it
+    arrived on one of `polling.mqtt_hosts`. Any other observer is foreign: it is never elected and
+    never handed a request, but its readings are stored, marked foreign, and shown once Beacon has
+    heard it receive the repeater directly. An observer that sends readings and no claim at all, as
+    the firmware's local mode does, is a local poller. Foreign claims live in their own tables so no
+    election ever sees them.
+  - *Signatures and limits.* Current firmware signs its claims and readings, and a signed message
+    that fails the check is dropped. A claim can also report how many repeaters the observer can
+    hold and how often it polls each. Beacon stores both, and counts the limit when it hands out
+    requested repeaters.
 - **[Requested telemetry](telemetry-requests.md).** A signed-in user asks for a repeater to be
   polled. Beacon hands it to an observer that hears it, with the guest password sealed under
   `BEACON_SECRET_KEY` and encrypted to that observer.
 - **[Alerts](alerts.md).** Rules on a user's Atlas radios are evaluated every 5 minutes and sent
-  every minute, by email and by push. Push goes through the MeshCore Beacon push server, which
-  forwards to Apple and Google; the Beacon server holds no Apple or Firebase key.
+  every minute, by email and by push. Rules that read telemetry need trusted readings: the
+  repeater has a polling assignment, or a trusted reading of it under 36 hours old.
+  `telemetry_stopped` fires when those readings stop arriving.
 
-Tables these add, in migrations `064` to `087` (the DDL above predates them):
+#### How push reaches a phone
+
+Only the app's publisher can send push notifications to BEACON Mobile, so no Beacon server talks
+to Apple or Google. Every server sends through the MeshCore Beacon push server
+(`https://push.meshcorebeacon.ca`, the [beacon-push](https://github.com/MeshCore-Beacon/beacon-push)
+relay), which holds the Apple and Firebase keys.
+
+1. The operator registers the server with the push server once and gets a Push ID
+   (`alerts.push.id`) and a Push secret (`BEACON_PUSH_SECRET`).
+2. The app reads the push server's address and the Push ID from `/api/v1/info`, gets a push token
+   from Apple or Google, and registers it with the push server. The push server answers with a
+   device handle that works for that one Beacon server.
+3. The app gives its Beacon server the handle and a 32-byte key it made. Beacon stores both in
+   `user_devices`, tied to the app session.
+4. When an alert fires, Beacon encrypts the notice with that device's key and posts it to the push
+   server with the handle, in batches of up to 100. The push server forwards it to Apple (APNs) or
+   Firebase and cannot read it. The app decrypts it and writes the sentence the user sees.
+5. The push server reports each message as delivered, to retry, limited, refused, or the handle
+   gone. Beacon tracks delivery per device (`alert_outbox_devices`), retries push and email
+   separately, and deletes a device whose handle is gone.
+
+While push is on, Beacon also answers `GET /.well-known/beacon-push`, which the push server checks
+daily to confirm the server's public URL and raise its sending limits. Limits, retries and what
+the push server records are in [Alerts](alerts.md#push); the message format is in the
+[API contract](api-contract.md#push-delivery).
+
+Tables these add, in migrations `064` to `097`:
 
 | Area | Tables |
 |---|---|
-| Polling | `polling_claims`, `polling_candidates`, `polling_assignments`, `polling_targets`, `polling_observers`, `polling_state`, `polling_other_states`, `polling_admin_stops`, `polling_served_versions`, `repeater_readings` |
+| Polling | `polling_claims`, `polling_candidates`, `polling_assignments`, `polling_targets`, `polling_observers`, `polling_state`, `polling_other_states`, `polling_admin_stops`, `polling_served_versions`, `polling_foreign_claims`, `polling_foreign_targets`, `repeater_readings` |
 | Accounts | `users`, `user_sessions`, `user_tokens`, `portal_states` |
 | Atlas sync | `user_atlas`, `user_atlas_pins` |
 | Telemetry requests | `telemetry_requests` |
@@ -754,9 +854,11 @@ REDIS_ADDR=...                # optional; unset = no cache
 MQTT_BROKER_1_URL=wss://mqtt1.meshcore.ca:443
 MQTT_BROKER_1_USERNAME=...
 MQTT_BROKER_1_PASSWORD=...
-MQTT_BROKER_2_URL=wss://mqtt2.meshcore.ca:443
-MQTT_BROKER_2_USERNAME=...
-MQTT_BROKER_2_PASSWORD=...
+MQTT_BROKER_1_NAME=...        # optional, shown instead of mqtt1
+MQTT_BROKER_1_REBROADCAST=... # optional, true when this broker is a rebroadcaster
+MQTT_BROKER_2_URL=...         # optional second broker, with the same five variables
+DOMAIN=beacon.example.com     # the server's public host: mail links and polling.foreign_claims
+WEB_DOMAIN=...                # optional, the web app's host when it differs from DOMAIN
 BEACON_API_KEY=...            # optional admin bearer key
 MESHMAPPER_API_KEY=...        # optional, for MeshMapper imports
 BEACON_SECRET_KEY=...         # optional, seals guest passwords for telemetry requests
@@ -797,7 +899,8 @@ server:
   trusted_proxies: [172.30.0.0/24]   # proxies allowed to set X-Real-IP
 ```
 
-The full reference with every key and default is [`app_config/config.yaml.example`](../app_config/config.yaml.example).
+Every environment variable is in [Configuration](configuration.md#server-environment-variables). The
+full reference with every `config.yaml` key and default is [`app_config/config.yaml.example`](../app_config/config.yaml.example).
 Invalid values (bad CIDRs, out-of-range MeshMapper intervals, scopes without a configured region,
 retention under 24h) fail startup rather than being ignored.
 
@@ -842,31 +945,32 @@ Super-regions (the virtual containers in the `regions` table) are defined in the
 
 ## Ingestion pipeline
 
-The ingest service subscribes to `meshcore/#` on both brokers and routes incoming messages by subtopic.
+The ingest service subscribes to `meshcore/#` on each broker and routes incoming messages by subtopic. A topic whose IATA or observer key is malformed is dropped, and so is one whose IATA falls outside the `ingest` geographic filter when that is set.
 
 ### For `/packets` messages
 
-1. Parse MQTT topic to extract `iata` and `publisher_pubkey`
-2. Upsert `observers` row (by publisher_pubkey)
-3. Upsert `observer_brokers` row for the source broker
-4. Upsert `iata_codes` row if this IATA hasn't been seen before
-5. Decode the raw hex packet from MQTT JSON:
+1. Parse the MQTT topic to extract `iata` and `publisher_pubkey`
+2. Decode the raw hex packet from the MQTT JSON:
    - Parse the bit-packed header (route_type, payload_type, payload_version)
    - If route_type is TRANSPORT_FLOOD or TRANSPORT_DIRECT, parse the 4-byte transport codes
    - Parse path_length byte → extract hash_size and hop_count
    - Read hash_size × hop_count path bytes
    - The remainder is the payload
-6. Compute the content-based packet hash from the payload
-7. UPSERT into `packets` ON CONFLICT (packet_hash) DO UPDATE SET last_heard_at, observation_count = observation_count + 1
-8. INSERT into `packet_observations` with the per-observation path data, RSSI, SNR, radio params. ON CONFLICT DO NOTHING using the UNIQUE constraint (handles dual-broker dedup)
+3. Upsert the `observers` row (by publisher_pubkey), the `observer_brokers` row for the source broker, and the `iata_codes` row if this IATA hasn't been seen before
+4. Compute the content-based packet hash from the payload
+5. For TRANSPORT_FLOOD and TRANSPORT_DIRECT packets, match the transport codes against the known transport scopes
+6. UPSERT into `packets` ON CONFLICT (packet_hash), bumping `last_heard_at` and adding the broker to `brokers`
+7. Take `heard_at` from the observer's timestamp, or server time when it is missing or more than 30 minutes off
+8. INSERT into `packet_observations` with the per-observation path data, RSSI, SNR, radio params. ON CONFLICT (packet_hash, observer_id) DO NOTHING, which is the cross-broker dedup
 9. **Capability detection:** if the observation INSERT succeeded and `hash_size >= 2`, attempt path resolution against `node_short_ids` for the observer's IATA. If every hop resolves to exactly one node AND no two hops share the same hash prefix, then for each resolved node:
    - If `payload_type != 0x09` and `hash_size` is 2 or 3: set `supports_multibyte_paths = TRUE`
    - If `payload_type == 0x09` (trace) and `hash_size` is 2 or 4: set `supports_multibyte_traces = TRUE`
    
    Skip silently if the path has duplicate hashes or any ambiguous hops. Never downgrade an existing TRUE.
-10. If payload_type is `0x04` (advert), upsert `nodes` with pubkey/name/role/location and update `node_iatas` + `node_short_ids` for the observer's IATA
-11. If payload_type is `0x05` (group text), try to decrypt with known channel keys, store in `channel_messages` on success
-12. If the observation INSERT actually succeeded (no conflict), fan out to live WebSocket subscribers via internal Go channel
+10. A fully resolved multi-hop path is recorded in `known_routes`. For a trace, each pair of consecutive resolved hops also becomes a `node_neighbors` link with the SNR the trace measured
+11. If payload_type is `0x04` (advert), upsert `nodes` with pubkey/name/role/location and update `node_iatas` + `node_short_ids` for the observer's IATA
+12. If payload_type is `0x05` (group text), try to decrypt with known channel keys, store in `channel_messages` on success
+13. If the observation INSERT actually succeeded (no conflict), fan out to live WebSocket subscribers via internal Go channel
 
 ### For `/status` messages
 
@@ -876,12 +980,21 @@ The ingest service subscribes to `meshcore/#` on both brokers and routes incomin
    - `last_status_at` with current time
    - `battery_level`, `uptime_seconds` if present in the payload
    - `software_version` if present
-   - `observer_type` if we can detect it from explicit fields or signature heuristics (never downgrade from known to unknown)
-   - `display_name` if present and current value is NULL
-3. Upsert `observer_brokers` row for the source broker
+   - `observer_type` from `source`, or `client_version` when there is no `source` (never downgraded from known to unknown)
+   - `display_name`, hardware model, firmware version and radio settings if present
+3. Store a telemetry snapshot in `observer_telemetry`, at most one per `telemetry.resolution`
+4. Fan out an `observerStatus` event to live WebSocket subscribers
+
+### For `/neighbors` messages
+
+Record the observer's own transport scope, then upsert a `node_neighbors` link for each zero-hop neighbour it reports, when both ends are known nodes. A neighbour missing from a report is not removed, because the report can be cut short.
+
+### For `/polling`, `/telemetry` and `/battery` messages
+
+Handled only when `polling.enabled` is true. A `/polling` message is an observer's claim and replaces its previous one. `/telemetry` and `/battery` carry repeater readings, which are checked (observer, claim, timestamps, signature when present) and stored in `repeater_readings`. See [Repeater polling](repeater-polling.md#what-beacon-stores).
 
 ### For `/internal` messages
-Not subscribed (Role 2 access).
+Not handled (Role 2 access does not receive them).
 
 ---
 
@@ -965,7 +1078,7 @@ Covers REST endpoints (`/api/v1/`), auth and rate limits, WebSocket protocol (`/
 ### Channels
 - List: `SELECT * FROM channels ORDER BY last_seen DESC`
 - Per-channel page: paginated `channel_messages` with decrypted content where `key_known`. These are the actual chat messages (payload type 0x05) sent to a channel, distinct from other packet types.
-- **Key management:** channel keys are defined in the server config file. Adding or rotating a key requires updating the config and restarting. On startup, the service retroactively decrypts any existing packets that now have a known key.
+- **Key management:** channel keys are defined in the server config file, and can also be imported from MeshMapper. Adding or rotating a key in the config requires a restart. After startup, the service decrypts, in the background, any stored packets that now have a known key.
 
 ### Nodes List
 - Three tabs filtered by `node_type`: Repeaters, Room Servers, Companions
@@ -974,9 +1087,9 @@ Covers REST endpoints (`/api/v1/`), auth and rate limits, WebSocket protocol (`/
 
 ### Observers List
 - `SELECT * FROM observers ORDER BY last_seen DESC` with `observer_brokers` joined for broker badges
-- Per-observer columns: name, public key (truncated), **type** (with icon: HA, repeater, mctomqtt, terminal, pymc, or unknown), **broker badges** (mqtt1, mqtt2, or both), current IATA, last status time, observation count, last seen
+- Per-observer columns: name, public key (truncated), **type** (as the observer reports it, or unknown), **broker badges** (one per broker it publishes through, by broker name), current IATA, last status time, observation count, last seen
 - Per-observer page: payload type breakdown of their contributions, recent observations, battery and uptime curves from `status_metadata` history (if we capture deltas), software version
-- Filter pills: by observer type, by broker (mqtt1-only / mqtt2-only / both), by IATA or super-region
+- Filter pills: by observer type, by broker, by IATA or super-region
 
 ### Routes
 - `known_routes`: fully resolved multi-hop paths per IATA, every hop high confidence. Listed by IATA and hop count, searchable between two node hashes, and across IATA boundaries.

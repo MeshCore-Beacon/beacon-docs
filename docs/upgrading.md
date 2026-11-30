@@ -65,7 +65,8 @@ Other changes to review:
   `/api/v1/*` (IPv6 clients share a /64), answered with `429` and `Retry-After`. Behind a
   proxy, set `server.trusted_proxies` and have the proxy send `X-Real-IP` (see
   [Reverse proxy](reverse-proxy.md)); `X-Forwarded-For` and `True-Client-IP` are not trusted.
-  Tune or turn it off under `ratelimit:`.
+  Tune or turn it off under `ratelimit:`. Later builds default to 600; see
+  [REST rate limit raised to 600](#rest-rate-limit-raised-to-600).
 - **WebSocket upgrades are rate limited** to `websocket.max_connects_per_minute` (default 10)
   per client IP, on top of `max_connections_per_ip` (default 5). Only the page's own host may
   open `/ws` unless you list other origins in `websocket.allowed_origins`, for example when the
@@ -170,8 +171,9 @@ What it adds:
   monitors) are decoded when a reading is stored and shown as charts and Atlas tiles. Readings stored
   before the upgrade carry none; nothing is filled in afterwards. See
   [Sensor channels](api-contract.md#sensor-channels).
-- Alerts on repeaters this server does not assign a poller to, and a `telemetry_stopped` alert. See
-  [Alerts](alerts.md).
+- Telemetry alerts on a repeater this server assigns no poller to, as long as a trusted reading of
+  it is under 36 hours old, and a new `telemetry_stopped` alert for when readings stop arriving.
+- `gone_quiet` offers 3, 6, 12, 24 or 48 hours on every radio. See [Alert kinds](alerts.md#alert-kinds).
 
 ## Upgrading to 2.3.3 from 2.3.2
 
@@ -256,7 +258,8 @@ table, `078`, which copies one drift row per node into a new table, and `084` an
 only alert tables that are still empty on a 2.2.0 database.
 
 `086` is the only index built on an existing table: it builds an index on `packets` (`origin_pubkey`,
-`last_heard_at`) with `CONCURRENTLY`, so ingest keeps running while it builds. It took about two
+`last_heard_at`). Migrations run before the server starts ingesting or listening, so allow for
+that pause. It took about two
 seconds on a test table of 4 million packets and added about a quarter of the table's size; allow
 more time and disk on a larger database.
 
@@ -607,5 +610,11 @@ Beacon reads `config.yaml` once at startup. After editing it, run
 For environment changes in `.env`, use `docker compose up -d --force-recreate app` instead.
 A container restart reuses its old environment.
 
-The one runtime-only setting is CORS origins: `PUT /api/v1/admin/config` changes them without a
-restart, and nothing is written to the file, so a restart reloads whatever the file says.
+Three things change without a restart, through the admin API:
+
+- CORS origins and the enforced guard families (`guards.enforce`), with
+  `PUT /api/v1/admin/config`. Nothing is written to the file, so a restart reloads whatever the
+  file says. Make the same change in `config.yaml` to keep it.
+- The polling pause, exclusions and blocked observers, with `/api/v1/admin/polling`. These are
+  stored in the database and survive a restart. See
+  [Pause, exclude and block](repeater-polling.md#pause-exclude-and-block).

@@ -3,7 +3,11 @@
 ## Version numbers
 
 From 2.0.0, beacon-server and beacon-web share the same major and minor version. Patch numbers
-move on their own, so server 2.0.3 runs with web 2.0.1. Keep both on the same `X.Y`.
+move on their own: server 2.3.3 shipped with web 2.3.2. Keep both on the same `X.Y`.
+
+A server release can raise the oldest Beacon Web and BEACON Mobile versions it accepts, as 2.3.4
+does. Its entry in [Upgrading](upgrading.md) says so; upgrade the web container with the server
+then. The current minimums are `minWebVersion` and `minAppVersion` at `GET /api/v1/info`.
 
 The `/api/v1` in request paths is the API contract version. It does not change with releases;
 see the [API contract](api-contract.md#versioning).
@@ -20,7 +24,7 @@ Both images live on GitHub Container Registry and are public, so no `docker logi
 | tag `vX.Y.Z` | `X.Y.Z`, `X.Y`, `sha-<short>` |
 
 `latest` is the newest release on `main`. To decide for yourself when to upgrade, pin both
-images to the same release line (`:2.0`) or an exact release (`:2.0.0`). `dev` follows the
+images to the same release line (`:2.3`) or an exact release (`:2.3.4`). `dev` follows the
 development branch and can break between pushes. Prerelease tags (`v2.1.0-rc1`) get `2.1.0-rc1`
 but not `2.1`.
 
@@ -38,7 +42,7 @@ signed. The flow is the same in both repos; only the version bump differs.
      with `swag init -g cmd/beacon/main.go -o docs --parseInternal --parseDependency`.
    - beacon-web: `version` in `package.json`.
 
-   Commit as `chore: bump version to vX.Y.Z`.
+   Commit as `chore: bump version to X.Y.Z`.
 3. Open a PR from `dev` into `main` titled `Release vX.Y.Z` and merge it with **Create a merge
    commit**. `main` only accepts merge commits, so `dev`'s own commits land on `main` and the next
    release PR lists only what is new.
