@@ -179,11 +179,7 @@ layout sets the sizes.
 - **`single`** is the rollback: one API pool (`api_legacy`) on the server's own settings, and
   every guard family only observes, whatever `guards.enforce` says.
 
-`database.slow_pool_size` is no longer read. It sized the `api_slow` pool of the 2.1 development
-builds, which ran region and message statements that could read whole site histories; those
-pages now seek from their window (see
-[Deep region and message pages](operations.md#deep-region-and-message-pages)) and run on the
-pools above. A config that still sets the key loads as before, and the server logs
+`database.slow_pool_size` is not read. A config that sets it still loads, and the server logs
 `config: database.slow_pool_size is no longer used and is ignored; remove it` at `WARN` at
 startup. Remove the key.
 

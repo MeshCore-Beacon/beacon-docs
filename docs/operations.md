@@ -385,9 +385,7 @@ Each is one `CREATE INDEX CONCURRENTLY`:
 
 Upgrading from 2.0.x, `054` to `056` and `059` build on tables the same startup created and
 filled nothing into yet, so they are instant, and `057` reads `channel_messages` (about 200,000
-rows on a large deployment) in well under a second. On a server that already runs a 2.1
-development build, the tables are full: on a production-size copy `054` took 2.0 s, `055` 0.5 s,
-`056` 0.3 s, `057` 0.2 s and `059` 1.9 s. No pre-build is needed. To pre-build them anyway, run
+rows on a large deployment) in well under a second. No pre-build is needed. To pre-build them anyway, run
 the pre-deploy check above, then each statement on its own in autocommit mode, exactly as written
 (`054`, `055` and `059` only where `packet_sites` exists, `056` only where
 `channel_message_iatas` exists):
@@ -1218,10 +1216,7 @@ old `since` is effectively the whole message history. On a production-size copy 
 messages) that took 2,907 buffers and 148 ms.
 
 These pages run on the pool their plan class picks (`api_custom`, 35 s; `api_legacy` under the
-`single` layout), like every other page. The 2.1 development builds ran the sparse ones (a
-narrow window, an `until` well in the past, rare payload types over busy sites, and `/messages`
-with `iatas` and `since` or `scope`) on a separate `api_slow` pool with a 120 s statement
-limit. That pool and its `database.slow_pool_size` key are gone.
+`single` layout), like every other page.
 
 **A window.** A region page with a window seeks from it. Its rows are first heard in
 `[since, until]`, so almost all of them were heard at a site within 30 minutes of that: each
@@ -1267,8 +1262,7 @@ and message statement a request runs, page by page):
 | Three sites and a scope, `until` 24 hours back, 3 pages | 1,294,780, 3.7 s | 6,766, 52 ms |
 | The 13 busiest IATAs, the last 75 minutes, limit 200, 2 pages | 65,485, 826 ms | 14,361, 119 ms |
 
-On production the busiest-site `until` page took 48-51 s with a cold cache before this change
-(about 181,000 blocks read per call). Message pages are in
+Message pages are in
 [Read models: channel messages by site](#read-models-channel-messages-by-site).
 
 A server whose `config.yaml` still sets `database.slow_pool_size` starts as before and logs
@@ -1826,9 +1820,8 @@ reported by position with `cycle="true"`, and the example rules leave it out; Be
 none.
 
 On a large deployment `channels_id_seq` read about 0.02 and every `bigint` sequence about 0.
-`channels_id_seq` used to burn about 2,000 values a minute through upsert conflicts (fixed by
-the channel write-through); the `BeaconSequenceRunsOutIn90Days` rule in
-[Example alert rules](#example-alert-rules) would have caught that. An `integer` sequence
+The `BeaconSequenceRunsOutIn90Days` rule in [Example alert rules](#example-alert-rules) warns
+when one is being used up fast. An `integer` sequence
 nearing 1 needs its column changed to `bigint`, a table rewrite to plan off-peak.
 
 After deploying, check that `channels_id_seq` stays flat over an hour:
