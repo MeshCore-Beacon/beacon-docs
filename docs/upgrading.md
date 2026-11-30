@@ -154,6 +154,25 @@ shows how to check it. If you enforce the [fail2ban jails](../app_config/fail2ba
 add `protocol="tcp,udp"` to the ban action as shown there: the default bans TCP only, so a
 banned address could still reach the site over HTTP/3.
 
+## Upgrading to 2.3.4 from 2.3.3
+
+Server 2.3.4 pairs with Beacon Web 2.3.4 and BEACON Mobile 2.3.4, and raises both minimum client
+versions to 2.3.4. Upgrade the web with the server. An older web page is told to reload; an older
+app asks its user to update before it connects, so check that the 2.3.4 app is in the stores your
+users install from before you upgrade a public server.
+
+There are no config changes. Migrations 096 and 097 run on start and take seconds: one widens the
+list of alert kinds, the other adds a nullable `sensors` column to `repeater_readings`.
+
+What it adds:
+
+- Sensor channels. A polled repeater's extra sensors (humidity, pressure, gas or air quality, power
+  monitors) are decoded when a reading is stored and shown as charts and Atlas tiles. Readings stored
+  before the upgrade carry none; nothing is filled in afterwards. See
+  [Sensor channels](api-contract.md#sensor-channels).
+- Alerts on repeaters this server does not assign a poller to, and a `telemetry_stopped` alert. See
+  [Alerts](alerts.md).
+
 ## Upgrading to 2.3.3 from 2.3.2
 
 Server 2.3.3 pairs with Beacon Web 2.3.2. There are no config changes. Migration 095 runs on start
