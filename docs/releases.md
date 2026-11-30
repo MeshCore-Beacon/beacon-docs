@@ -3,7 +3,8 @@
 ## Version numbers
 
 From 2.0.0, beacon-server and beacon-web share the same major and minor version. Patch numbers
-move on their own: server 2.3.3 shipped with web 2.3.2. Keep both on the same `X.Y`.
+move on their own: server 2.3.3 shipped with web 2.3.2. Keep both on the same `X.Y`. BEACON
+Mobile follows the same rule; see [BEACON Mobile](#beacon-mobile).
 
 A server release can raise the oldest Beacon Web and BEACON Mobile versions it accepts, as 2.3.4
 does. Its entry in [Upgrading](upgrading.md) says so; upgrade the web container with the server
@@ -34,7 +35,7 @@ see [Troubleshooting](troubleshooting.md#docker-compose-up-fails-with-403-forbid
 ## Cutting a release
 
 Maintainers only. Releases are cut by hand, not from the GitHub UI, and release commits are
-signed. The flow is the same in both repos; only the version bump differs.
+signed. The flow is the same in beacon-server and beacon-web; only the version bump differs.
 
 1. Make sure `dev` is green in CI.
 2. Bump the version on `dev`:
@@ -57,8 +58,54 @@ beacon-docs follows the same branches without a version: open a PR from `dev` in
 
 In every repo a check rejects a PR into `main` that does not come from that repo's `dev` branch.
 
+## BEACON Mobile
+
+The app lives in [beacon-flutter-app](https://github.com/MeshCore-Beacon/beacon-flutter-app).
+Its branches and release PR are the same as above: work lands on `dev`, a release is a PR from
+`dev` into `main` merged as a merge commit, and the merge commit is tagged `vX.Y.Z`. What
+differs is that nothing is built from the tag. A maintainer builds the app locally and sends it
+to the stores.
+
+**Version.** `version` in `pubspec.yaml` is `X.Y.Z+N`. `X.Y` is the server and web release line,
+and the patch number moves on its own. The `+N` in the file is not used: every build takes the
+Unix time it was built at as its build number, the same one for the Android APK, the Android
+App Bundle and the iOS build, so a later build always has a higher number.
+
+**Dev and production builds.** `./Build.sh` makes all three files in one run, as a dev build or
+a production build:
+
+| | Dev | Production |
+|---|---|---|
+| Goes to | testers (TestFlight, Google Play testing tracks) | the App Store, Google Play and the GitHub release |
+| Version the app reports to itself | the build number | `X.Y.Z` |
+| File names | the build number | `X.Y.Z` |
+
+Both carry `X.Y.Z` as the version the stores show. A dev build is never held back by a server's
+minimum app version, because it does not report an `X.Y.Z` to compare. Each store reviews a
+production build before it reaches users.
+
+**Store text.** The listing text is in the repo under `store/`: `store/apple/` for the App
+Store (name, subtitle, description, keywords, What's New, review notes) and `store/google/` for
+Google Play (title, descriptions, release notes). Change it there with the release, and the
+maintainer pushes it to the stores with the build.
+
+**Cutting an app release.**
+
+1. Bump `version` in `pubspec.yaml` on `dev` and update the What's New text under `store/`.
+2. Open the `Release vX.Y.Z` PR from `dev` into `main`, merge it as a merge commit, tag the
+   merge commit and fast-forward `dev`, as in [Cutting a release](#cutting-a-release).
+3. Build the production build, upload it to both stores and submit it for review.
+4. Publish the GitHub release for the tag with the release notes and the APK attached. An app
+   installed from that APK sends its user back to the GitHub releases page for updates.
+
+**The server's minimum app version.** A server refuses apps older than `minAppVersion` and shows
+them an update screen. A server release that raises it should not go out until that app version
+is live in both stores, or users are locked out with no update to install. Raise it only for a
+change that breaks older apps.
+
 ## Where to find release notes
 
 Each repo's GitHub Releases page:
-[beacon-server](https://github.com/MeshCore-Beacon/beacon-server/releases) and
-[beacon-web](https://github.com/MeshCore-Beacon/beacon-web/releases).
+[beacon-server](https://github.com/MeshCore-Beacon/beacon-server/releases),
+[beacon-web](https://github.com/MeshCore-Beacon/beacon-web/releases) and
+[beacon-flutter-app](https://github.com/MeshCore-Beacon/beacon-flutter-app/releases).

@@ -549,9 +549,10 @@ before going back to 2.0.x, the extra step in [Rolling back from 2.1](#rolling-b
 Region `/packets` pages, channel message pages filtered by `iatas` (or by `scope` without
 `since`), and observer advert pages are served only from their read model or backfilled data.
 While that is not ready they answer `503` with `Retry-After: 30`; there is no fallback to the
-previous statements. The kill switches above turn those pages off instead of serving them from
-the previous statements. To get the fallbacks back, revert their two server commits; see
-[Reverting to the read-model fallbacks](operations.md#reverting-to-the-read-model-fallbacks).
+previous statements, and no setting brings one back. The kill switches
+(`readmodels.cmi.enabled` and `readmodels.packet_sites.enabled`) turn those pages off instead of
+serving them from the previous statements. The only way to serve them without the read models
+is the 2.0.7 image; see [Rolling back from 2.1](#rolling-back-from-21).
 
 #### Packet sites fill counts observations
 

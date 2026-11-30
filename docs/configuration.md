@@ -31,6 +31,7 @@ to open).
 | `BEACON_SECRET_KEY` | unset | 32 random bytes in base64. Seals the guest passwords of [telemetry requests](telemetry-requests.md). See [BEACON_SECRET_KEY](#beacon_secret_key). |
 | `BEACON_PUSH_SECRET` | unset | The Push secret from registering the server with the push server. Required when `alerts.push.enabled` is true; has no YAML key. See [Alerts](alerts.md#push). |
 | `BEACON_SMTP_PASSWORD` | unset | Password for `mail.username`. Read only when `accounts.mode` is `local`; it has no YAML key. See [User accounts](#user-accounts). |
+| `BEACON_PORTAL_SECRET` | unset | This server's client secret at the sign-in portal. Required when `accounts.mode` is `portal`, where a missing one stops startup; it has no YAML key. See [User accounts](#user-accounts). |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Overrides `log.level`. Anything else stops startup. |
 | `LOG_FORMAT` | `text` | `text` or `json`. Overrides `log.format`. Anything else stops startup. |
 | `BEACON_CPU_PROFILE_DIR`, `BEACON_CPU_PROFILE_UNTIL` | unset | Enable a bounded CPU capture in production. See [Profiling](profiling.md). |
@@ -178,11 +179,7 @@ layout sets the sizes.
 - **`single`** is the rollback: one API pool (`api_legacy`) on the server's own settings, and
   every guard family only observes, whatever `guards.enforce` says.
 
-`database.slow_pool_size` is no longer read. It sized the `api_slow` pool of the 2.1 development
-builds, which ran region and message statements that could read whole site histories; those
-pages now seek from their window (see
-[Deep region and message pages](operations.md#deep-region-and-message-pages)) and run on the
-pools above. A config that still sets the key loads as before, and the server logs
+`database.slow_pool_size` is not read. A config that sets it still loads, and the server logs
 `config: database.slow_pool_size is no longer used and is ignored; remove it` at `WARN` at
 startup. Remove the key.
 
@@ -424,17 +421,31 @@ except a leftover `smtp` block, which always stops startup (it moved to the top-
 
 | Key | Default | What it does |
 |---|---|---|
-| `mode` | `off` | `off` or `local`. |
-| `registration` | `open` | `open` or `closed`. |
+| `mode` | `off` | `off`, `local` or `portal`. |
+| `registration` | `open` | `open` or `closed`. Sign-up is always closed in `portal` mode, whatever this says. |
+| `portal.url` | none | Required with `portal`. The portal's base address: an `https` URL with no credentials, query or fragment. |
+| `portal.client_id` | none | Required with `portal`. The id the portal knows this server by. |
 
 Accounts need the server's public address, for the links in mail and the cookie's `Secure` flag. It
 is `https://` followed by `WEB_DOMAIN` from the environment, or `DOMAIN` when `WEB_DOMAIN` is not
 set (plain `http` for `localhost` and `127.0.0.1`). The Docker stacks already set `DOMAIN`. With
-neither set, `mode: local` stops startup with an error naming `DOMAIN`. The old `accounts.public_url`
-key is no longer read; a leftover one is ignored with a warning at startup.
+neither set, `mode: local` or `mode: portal` stops startup with an error naming `DOMAIN`. The old
+`accounts.public_url` key is no longer read; a leftover one is ignored with a warning at startup.
 
-A third mode, `portal`, exists for the project's own MeshMapper instance. It is not supported for
-other deployments.
+`portal` is designed to work only with the project's own MeshMapper instance: users sign in at
+the MeshMapper portal and Beacon keeps no password or email address. The portal is not part of
+Beacon and is not documented here. It is not supported for other deployments: use `local`. The client secret is `BEACON_PORTAL_SECRET` in
+the environment, never in the file. `portal` does not read the `mail` block, and
+`alerts.email.enabled: true` stops startup with it. See
+[Portal sign-in](accounts.md#portal-sign-in).
+
+```yaml
+accounts:
+  mode: portal
+  portal:
+    url: https://portal.example.org
+    client_id: beacon-example
+```
 
 `local` sends its mail through the top-level `mail` block, which email alerts share. It is checked only
 when `accounts.mode` is `local`.

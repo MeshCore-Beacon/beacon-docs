@@ -1,6 +1,6 @@
 # BEACON Mobile Privacy Policy
 
-_Last updated: November 18, 2026_
+_Last updated: November 30, 2026_
 
 BEACON Mobile ("the app") is an open-source iOS and Android client for Beacon, a
 real-time analyzer for MeshCore radio mesh networks. This policy explains what
@@ -27,7 +27,9 @@ token for that server.
   address, reset a password, tell you when a new app signs in or your password or email address
   changes, and deliver any email alerts you turn on.
 - **What the app stores:** the sign-in token, kept in the platform's secure storage (the iOS Keychain or
-  Android Keystore) and removed when you sign out. The app does not keep your password.
+  Android Keystore) and removed when you sign out. While you are signed in, the app also keeps your
+  display name with its settings, so it can show which account each server uses. The app does not keep
+  your password.
 - **Ending it:** you can sign out of any device and delete your account in the app's profile screen or on
   the web. Deleting removes your user record, sessions and everything attached to the account from that
   server. A sign-in lasts at most a year, and you can end it earlier from the devices list.
@@ -53,9 +55,10 @@ that server, and deleting your account removes it.
   back to you, stops being used when that app sign-in ends, and the server deletes it with your
   account. Each alert is encrypted with your device's key, so the push server cannot read it. To
   catch abuse it records which server sent a notification to which handle, when, its size and a
-  hash of the encrypted message. An alert names a radio
-  and what happened to it. You choose in your profile whether alerts reach you by push, by email to
-  your account's address, or both.
+  hash of the encrypted message. The app keeps the handle and the key in the platform's secure storage.
+  When you sign out or remove the server from the app, it asks the push server to delete the handle and
+  removes its own copy. An alert names a radio and what happened to it. You choose in your profile
+  whether alerts reach you by push, by email to your account's address, or both.
 - **Sign-in through a portal.** Some servers sign you in through the MeshMapper portal. The server
   then stores only the username and display name the portal gives it, and no password or email
   address.
@@ -64,8 +67,10 @@ that server, and deleting your account removes it.
 
 The app stores its settings locally, using the platform's standard app storage:
 the Beacon servers you have added, your selected region, theme, language and map
-preferences. This data never leaves your device unless you back up your device
-through Apple or Google. Deleting the app deletes it.
+preferences, and your Atlas for each server. This data never leaves your device
+unless you back up your device through Apple or Google, with one exception: on a
+server with synced Atlas, signing in stores your Atlas on that server (see Synced
+Atlas above). Deleting the app deletes it.
 
 ## Network connections the app makes
 
