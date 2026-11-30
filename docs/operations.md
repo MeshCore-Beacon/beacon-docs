@@ -912,9 +912,12 @@ TRUNCATE channel_message_iatas;
 
 Then restart the server. It backfills and verifies again as on the first install.
 
-A later release will drop `idx_channel_messages_channel` and `idx_channel_messages_sent_brin`.
-Run a release with this read model (2.1.0 or later) for at least a week before upgrading to
-that one.
+The two older `channel_messages` indexes from the baseline schema are still present in 2.3.4;
+no migration drops them. `idx_channel_messages_channel` (`channel_id, sent_at DESC`) is still
+read: `/channels/{id}/messages` with `since` uses it when `since` leaves few of the channel's
+messages. `idx_channel_messages_sent_brin` is not read by any statement in the server's plan
+checks; `idx_channel_messages_sent` covers the same column. It only costs write time and a
+little disk. Leave both in place.
 
 ## Read models: packets by site
 
@@ -1270,38 +1273,6 @@ On production the busiest-site `until` page took 48-51 s with a cold cache befor
 
 A server whose `config.yaml` still sets `database.slow_pool_size` starts as before and logs
 `config: database.slow_pool_size is no longer used and is ignored; remove it` at `WARN`.
-
-### Reverting to the read-model fallbacks
-
-If the read-model pages must be served while a model is not trusted, as in earlier releases,
-revert two server commits on `dev` rather than rolling back the image, newest first: the one
-that removed the `api_slow` pool (it adds migrations `054` to `057`), then the one that removed
-the fallbacks (region, scope and advert pages answer `503` until their read model is ready).
-Find them with `git log --oneline -- db/pools.go`:
-
-```bash
-git revert --no-edit <the pool commit> <the fallback commit>
-```
-
-Then build, deploy and restart; no configuration change is needed, because the reverts also
-restore the pool and its default of 8 connections (an explicit `slow_pool_size` in `config.yaml`
-still wins). Migrations `054` to `057` stay applied; the restored statements don't read their
-indexes. What to expect:
-
-- Untrusted region `/packets` pages, channel message pages and observer advert pages are served
-  by the previous statements again, with no `503` from a read model.
-- All four previous statements (region, per-channel and all-channel messages, adverts) run on
-  `api_slow`: 8 connections, like the old `api_legacy`, ungated, with the 5 s connection wait and
-  a 120 s statement limit (the old pool had no limit). The total connection count grows by 8.
-- If migration `046` (the drops release) has run, rebuild `idx_observations_observer_id` first,
-  because the restored adverts statement reads it:
-
-  ```sql
-  CREATE INDEX CONCURRENTLY idx_observations_observer_id ON packet_observations USING btree (observer_id, id);
-  SELECT indisvalid AND indisready FROM pg_index WHERE indexrelid = 'idx_observations_observer_id'::regclass;
-  ```
-
-  The second statement must print `t` before you deploy.
 
 ## Postgres settings
 
@@ -1751,12 +1722,40 @@ The response's `config.guards.enforce` shows the new list. Add the same list to
 enforcing, `PUT` the list without that family (`[]` for none). `beacon_guard_refused_total`
 then counts real refusals.
 
-`other` and `routes` are the families to start with. The rest are not ready in this release:
-`channel_messages` statements are not guarded yet, and the packet and stats families still
-run statements that later releases make cheaper. Their release notes will say when each is
-ready, roughly `channel_messages` first, then `packets_global`, then `packets_region` and
-`packets_window`, then `stats` and `packet_detail`. `packets_window` may stay observed for
-good.
+While a family is enforced, each of its requests that reaches the database (cache hits don't)
+is held to three limits:
+
+- **Per client.** One client IP has at most 4 such requests in the database at once. A fifth
+  waits up to 5 s for a slot, then gets `429` `rate_limited` with `Retry-After: 1`.
+- **Connection.** A statement waits at most 5 s for a pooled connection, then the request gets
+  `503` `service_unavailable` with `Retry-After: 2`.
+- **Database time.** The request's statements are cancelled once 5 s (entity), 10 s (list) or
+  30 s (aggregation) have passed since its first statement began, and the request gets `503`
+  `deadline_exceeded` with `Retry-After: 5`.
+
+A family that is not enforced runs every request to the end and only counts, in
+`beacon_guard_would_refuse_total`, the ones that would have been refused. The per-client
+database time budget never refuses, enforced or not.
+
+There are eight families, and each public `/api/v1` request belongs to exactly one:
+
+| Family | Requests |
+|---|---|
+| `routes` | `/routes`, `/routes/cross`, `/routes/search`, a route's observations |
+| `channel_messages` | `/messages`, `/messages/backfill`, `/channels/{id}/messages` |
+| `packets_global` | `/packets` with no region and no `since` or `until`; `/packets/backfill` with no region |
+| `packets_region` | `/packets` with a region (`iatas`, `iata`, `region` or `regionId`) and no `since` or `until`; `/packets/backfill` with a region |
+| `packets_window` | `/packets` with `since` or `until`, with or without a region |
+| `packet_detail` | `/packets/{hash}` |
+| `stats` | `/stats/*` |
+| `other` | everything else |
+
+The class of each request is in the [API contract](api-contract.md#cost-guards). Every family
+can be enforced: the server accepts any of the eight names, and every statement of a guarded
+request goes through the guards, the channel message pages included. None is enforced by
+default, and the server does not mark any family as unsafe to enforce. The three checks above
+are what decide it for your deployment, family by family. Under
+`database.api_plan_layout: single` nothing is enforced, whatever the list says.
 
 ## Index health
 

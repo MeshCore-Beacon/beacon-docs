@@ -48,7 +48,7 @@ In the Docker stacks that is the `.env` of the host that runs the server. Then r
 
 | Key | Default | What it does |
 |---|---|---|
-| `mode` | `off` | `off` or `local` (`portal` is for the project's own instance, see [Configuration](configuration.md#user-accounts)). Anything else stops startup. The rest of the block is not checked while this is `off`. |
+| `mode` | `off` | `off`, `local` or `portal` (see [Portal sign-in](#portal-sign-in)). Anything else stops startup. The rest of the block is not checked while this is `off`. |
 | `registration` | `open` | `open` or `closed`. When closed, `POST /auth/register` answers `403 registration_closed` and `features.registration` is `false`. People who already have an account keep signing in. |
 | `mail.host` | none | Required. |
 | `mail.port` | `587` | 1 to 65535. |
@@ -57,7 +57,7 @@ In the Docker stacks that is the `.env` of the host that runs the server. Then r
 | `mail.starttls` | `true` | When true the send fails if the server does not offer STARTTLS; Beacon never falls back to plain text. Set `false` only for a trusted local relay. |
 | `mail.tls_skip_verify` | `false` | `true` accepts a mail server certificate that cannot be verified (self-signed, private CA, wrong name). The connection is still encrypted, but the server is not checked, so use it only for a mail server you run yourself on a network you trust. Applies to account mail and alert mail. Startup logs a warning while it is on. No effect with `starttls: false`. |
 
-`BEACON_SMTP_PASSWORD` is the only account secret that comes from the environment. A mistake in the
+`BEACON_SMTP_PASSWORD` is the only secret `local` accounts read from the environment. A mistake in the
 block stops startup with an error naming the key. An `smtp` block left under `accounts` stops startup
 too, with a message saying it moved to `mail`. Port 465 (implicit TLS) is not supported; use a
 submission port that offers STARTTLS.
@@ -272,6 +272,68 @@ An hourly task (`users_cleanup`) deletes, once they are more than a week past th
   verify link left. This frees the username and address.
 
 A live session or token is never touched by it.
+
+## Portal sign-in
+
+`accounts.mode: portal` is for a deployment that already has its own sign-in portal. Users sign
+in at the portal and Beacon trusts its answer. The portal is not part of Beacon and its side is
+not documented here. Most servers want `local`.
+
+```yaml
+accounts:
+  mode: portal
+  portal:
+    url: https://portal.example.org
+    client_id: beacon-example
+```
+
+```
+BEACON_PORTAL_SECRET=...
+```
+
+| Setting | What it does |
+|---|---|
+| `accounts.portal.url` | The portal's base address. Must be an `https` URL with no credentials, query or fragment. |
+| `accounts.portal.client_id` | The id the portal knows this server by. Required. |
+| `BEACON_PORTAL_SECRET` | This server's client secret at the portal. Environment only, never in the file. Required. |
+
+A missing or malformed value stops startup with an error naming it. `DOMAIN` (or `WEB_DOMAIN`)
+is needed as for `local`. The `mail` block is not read, and nothing is mailed.
+
+How a sign-in goes:
+
+1. The web app sends the browser to `GET /api/v1/auth/portal/start?return=<path>`. The server
+   stores a one-time state and a PKCE verifier for 10 minutes, sets the `beacon_portal` cookie,
+   and redirects to `<portal.url>/portal.php` with `client_id`, `state`, an S256
+   `code_challenge` and `redirect_uri`. `return` must be a path on the same site; anything else
+   becomes `/`.
+2. The portal signs the user in and sends the browser back to
+   `<public address>/api/v1/auth/portal/callback` with `code` and `state`. That is the
+   redirect address to register at the portal.
+3. The server checks `state` against the cookie (each state works once), then posts the code,
+   the verifier, `client_id` and the secret to `<portal.url>/portal_beacon_api.php?action=token`.
+   It waits at most 10 seconds and accepts the answer only if it is `200` with a JSON `user`
+   object of `id`, `username` and `display_name`.
+4. `id` is the account key: the first sign-in with a new `id` creates the user, later ones
+   find it and refresh its username and display name. A username someone else holds gets a
+   numeric suffix; a blank one becomes `member`.
+5. The browser lands on `<public address><return>` with the session cookie set. Any failure,
+   a cancel at the portal included, lands on `<public address>/?view=signin&error=portal`,
+   and the server logs `portal sign-in failed` with the reason at `WARN`.
+
+What differs from `local`:
+
+- `/api/v1/info` reports `features.accounts: "portal"` and `features.portalUrl`, and
+  `features.registration` is always `false`. `accounts.registration` changes nothing.
+- A portal user has no password and no email address in Beacon. The sign-up, verify, sign-in
+  and reset routes, and `POST /me/password` and `POST /me/email`, answer `404 portal_managed`.
+- Deleting the account is confirmed with the username instead of the password.
+- Email alerts are not available: `alerts.email.enabled: true` stops startup. Push alerts work.
+- On a read-only server both portal routes answer `503 read_only`.
+- A user disabled in Beacon cannot sign in, whatever the portal says.
+
+Each portal route is limited to 20 requests a minute per client. The routes are in the
+[API contract](api-contract.md#user-accounts).
 
 ## Disabling accounts again
 

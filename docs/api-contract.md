@@ -155,8 +155,8 @@ on `/packets` and `v1:<epoch µs>:<id>` on `/nodes` and `/observers`.
 | `/channels` | Can't be combined with a positive `cursor` (`400`). | When `hasMore` |
 
 - `nextCursor` stays on every page with `hasMore` (except a sorted `/nodes` list, which has
-  none) and keeps its meaning: rows strictly older than that millisecond. Paging by `cursor`
-  alone gives the same pages as before and still skips rows tied on the boundary millisecond.
+  none) and means rows strictly older than that millisecond. Paging by `cursor` alone skips
+  rows tied on the boundary millisecond.
 - On `/packets`, `/nodes` and `/observers`, send both: `cursor` set to `nextCursor` and
   `pageCursor` set to `nextPageCursor` when the page has both, `cursor` alone otherwise. A server
   older than 2.1.0 ignores `pageCursor` and still moves forward by `cursor`. Treat
@@ -197,11 +197,10 @@ Comma-separated list params (`iatas`, `scopes`, `payloadTypes`, `routeTypes`) ta
 
 `/packets` params: `payloadType` or `payloadTypes` (comma-separated integers), `payloadTypeName` (`advert`, `group_text`, `trace`, ...; used when no number is given), `routeType` or `routeTypes`, the location filters, `scope` or `scopes` (comma-separated), `since`, `until`, `hashPrefix` (4 to 16 hex characters of the packet hash), `cursor`, `pageCursor`, `limit`. Filters OR within themselves and AND across each other. The cursor is epoch ms: global `lastHeardAt` order without an IATA filter, and the time heard at the requested sites when one is set, so a filtered list stays bounded to those IATAs. With `hashPrefix` the order and cursor use global `lastHeardAt` even when an IATA filter is set.
 
-With an IATA or region filter and no `hashPrefix` (a region page), the list is ordered by the time the packet was last heard at the requested sites, newest first. While the server trusts its site read model (see [Operations](operations.md#read-models-packets-by-site)), `pageCursor` applies and those pages are the same as before with three differences:
+With an IATA or region filter and no `hashPrefix` (a region page), the list is ordered by the time the packet was last heard at the requested sites, newest first. While the server trusts its site read model (see [Operations](operations.md#read-models-packets-by-site)), `pageCursor` applies to those pages:
 
 - Packets heard at the same site time are ordered by `packetHash`, descending.
 - A `pageCursor` page returns the rows in the cursor's millisecond that a millisecond `cursor` skips, as on `/packets` without a region (see [Exact page cursors](#exact-page-cursors)).
-- Where many observers heard a site's packets, the previous statement could end a page short, end a walk early or move `nextCursor` past rows it never returned; the new page returns those rows.
 
 While it does not, region pages answer `503` with `Retry-After: 30`; see [Pages that wait for server data](#pages-that-wait-for-server-data).
 
@@ -764,13 +763,12 @@ edges spanning more than 180 degrees are rejected.
 | `GET /observers/{observerId}/adverts` | Page of adverts the observer heard. Cursor is the observation ID. |
 
 An observer's `brokers` are the brokers it was seen on in the last 30 days, and the `broker` filter
-of `/observers` and `/observers/directory` matches only within those 30 days (both from 2.3.1; before,
-neither had a time limit). Take the filter's values from `GET /brokers/sources`.
+of `/observers` and `/observers/directory` matches only within those 30 days (both from 2.3.1; an older
+server applies no time limit). Take the filter's values from `GET /brokers/sources`.
 
-`/observers` pages by each observer's last-seen time, which the summary does not include. Since
-2.1.0 `nextCursor` is that time for the last row and is present whenever `hasMore` is true.
-Before, it came from the last status message and was missing when the last row had none, so a
-walk by `cursor` skipped most observers. Paging by `cursor` alone can still skip observers that
+`/observers` pages by each observer's last-seen time, which the summary does not include.
+`nextCursor` is that time for the last row and is present whenever `hasMore` is true (a server
+before 2.1.0 can leave it out). Paging by `cursor` alone can skip observers that
 share a millisecond (presence updates often stamp many at once); `pageCursor` reaches all of them.
 
 The `points` of the telemetry response are ordered by time. `interval=1h` returns the stored snapshots as they
@@ -934,7 +932,7 @@ To page `/routes`, send the last item's `lastSeen` as `cursor` and its `id` as `
 
 The single `iata` is matched exactly as sent, so lowercase matches nothing. An `iata` that ends in a blank (`YYZ` followed by a space) matches no region and returns `200 []`.
 
-`iatas` is new in 2.1.0: older servers, and 2.1.0 development builds from before it, ignore it and answer with every IATA's routes. A client that asks for a region checks each route's `iata`; when one is outside the list, it pages without `iatas` and filters, as before.
+`iatas` is read from 2.1.0. An older server ignores it and answers with every IATA's routes, so a client that asks for a region checks each route's `iata`; when one is outside the list, it pages without `iatas` and filters the rows itself.
 
 `/routes` and `/routes/search` return a plain array of routes:
 
@@ -1130,7 +1128,7 @@ Swagger shows. Servers older than this endpoint return `404`. See
 | Flag | Meaning |
 |---|---|
 | `polling` | True when [repeater polling](repeater-polling.md) is enabled on this server. Clients show the reading charts only when it is true. |
-| `accounts` | A string: `"off"`, `"local"` or `"portal"`. `"local"` and `"portal"` mean [user accounts](#user-accounts) are on; `"portal"` is sign-in through the MeshMapper portal. |
+| `accounts` | A string: `"off"`, `"local"` or `"portal"`. `"local"` and `"portal"` mean [user accounts](#user-accounts) are on; `"portal"` is sign-in through the operator's own [sign-in portal](accounts.md#portal-sign-in). |
 | `registration` | True when new sign-ups are open. Only meaningful when `accounts` is `"local"`; always `false` for `"portal"`. |
 | `portalUrl` | The portal's base address. Present only when `accounts` is `"portal"`. |
 | `telemetryRequests` | True when [telemetry requests](#telemetry-requests) are on: polling and accounts are on, `BEACON_SECRET_KEY` is set and `polling.requests_per_user` is not 0. |
@@ -1301,7 +1299,7 @@ Backup details are in [Backup and export](backup-export.md).
 
 ### User accounts
 
-Off unless `accounts.mode` is `local` ([User accounts](accounts.md)) or `portal` (the project's own MeshMapper instance only, see [Configuration](configuration.md#user-accounts)). With it off every route below,
+Off unless `accounts.mode` is `local` ([User accounts](accounts.md)) or `portal` ([Portal sign-in](accounts.md#portal-sign-in)). With it off every route below,
 under `/api/v1/auth` and `/api/v1/me`, answers `404` with code `accounts_disabled`, and no cookie is set.
 These are separate from the operator records at `/admin/accounts`.
 
@@ -1548,7 +1546,7 @@ Oldest first. `poller` and `latestReadingAt` are `null` when there is none; `lat
 newest trusted reading. `statusReasonDays` (integer) is present only with the `offline` code. A
 password is never returned, only `hasPassword`. `updatedAt` is when the request last changed: an
 edit by the user, or a change of `status` or `statusReasonCode` made by the server (from 2.3.1;
-before, a status change that followed an election or a claim left it unchanged).
+an older server leaves it unchanged when the status change follows an election or a claim).
 
 `poller.state` is what the poller's own latest live claim says about this repeater, so a user can see
 why a poll is not working even while `status` is `active`. `poller.stateAt` is epoch ms when that claim
@@ -1993,7 +1991,7 @@ corescope-claim/v1|<origin_id>|<poll_url>|<timestamp>|<community>|<accepts_reque
 
 From 2.3.1 Beacon checks it, whatever `polling.foreign_claims` is set to:
 
-- A claim with neither field is unsigned. It is handled as before.
+- A claim with neither field is unsigned. It is processed without a signature check.
 - A claim with `sig` that does not verify is dropped. So is one with only one of the two fields,
   either of them `null`, a `poll_url` that is not a host, a `sig` that is not 128 hex characters, a
   missing `request_slots`, `max_slots` or node `misses`, the same node listed twice, a node
@@ -2033,8 +2031,8 @@ A foreign observer:
 - that sends readings and no claim, as the firmware's local mode does, is a local poller from 2.3.3:
   its node has `isPoller` `true` and `isLocalPoller` `true` while it has no stored claim of either
   kind and a foreign reading from it arrived in the last 24 hours. `isForeignPoller` is `false` for
-  it. A claim, once one arrives, makes it this server's own or foreign instead. Before 2.3.3 such an
-  observer has neither flag. A missing `isLocalPoller` is `false`.
+  it. A claim, once one arrives, makes it this server's own or foreign instead. A server before 2.3.3
+  sets neither flag for such an observer. A missing `isLocalPoller` is `false`.
 - has its readings stored and marked foreign. Each is trusted, and so shown, when Beacon has heard
   that observer receive the repeater's zero-hop adverts within `polling.evidence_window`: the same
   evidence an election counts. With `polling.authority: approved` the observer must also be
@@ -2139,7 +2137,7 @@ corescope-reading/v1|<v>|<origin_id>|<timestamp>|<node_id>|<method>|<sampled_at>
 
 From 2.3.1 Beacon checks it:
 
-- A message with no `sig` is unsigned. It is handled as before.
+- A message with no `sig` is unsigned. It is processed without a signature check.
 - A message with `sig` that does not verify is dropped and logged as a warning. So is one with more
   or fewer than one reading, a `sig` that is `null` or not 128 hex characters, a time in another
   form, a missing or negative `reply_hops`, a `node_id` that is not 64 hex characters, a
