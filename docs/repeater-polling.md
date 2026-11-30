@@ -190,7 +190,7 @@ requests. To change how much polling happens, use these instead (see
 |---|---|
 | Each observer's latest claim and its target list | Used while the claim is under 65 minutes old. Removed 24 hours after it was received. |
 | Who polls and who stands by for each repeater | Rebuilt every minute. |
-| Readings: battery, temperature, the repeater's counters, raw sensor bytes and which observer sent them | `polling.reading_retention`, 31 days by default. |
+| Readings: battery, temperature, the repeater's counters, its decoded sensor channels (humidity, pressure, gas, power monitors), raw sensor bytes and which observer sent them | `polling.reading_retention`, 31 days by default. |
 | Operator flags per observer | Until you change them. |
 
 A reading is stored once per repeater, observer and sample. The same reading arriving twice, for

@@ -143,7 +143,11 @@ On a server with [repeater polling](repeater-polling.md) on (`features.polling`)
 repeater or room server gets a **Telemetry** tab when an observer is assigned to poll it, or when
 it has readings from the last 30 days. The tab keeps its own four tiles, chosen from battery,
 noise floor, uptime, airtime, temperature, packets, signal and errors, separate from the Observer
-view's tiles. A new card shows battery, noise floor, uptime and airtime. Both the tab and the
+view's tiles. A repeater with extra sensors also offers humidity, pressure, gas, power, current and
+sensor voltage, each only while it has readings of it in the window. A sensor tile shows the lowest
+sensor channel that carries its value and names that channel; the node's Telemetry panel charts
+every channel. The gas tile reads Air quality when the sensor sends an index instead of a
+resistance. A new card shows battery, noise floor, uptime and airtime. Both the tab and the
 tiles are saved with the card as `view: "telemetry"` and `telemetryTiles`. A card pinned to
 Telemetry that loses the tab opens on Analytics.
 
@@ -204,7 +208,9 @@ picker ignores the field.
 
 `telemetryTiles` is optional on a node card and works the same way for the Telemetry tab: four
 different IDs, in tile order, from `battery`, `noise`, `uptime`, `airtime`, `temperature`,
-`packets`, `signal` and `errors`, left out for the default layout.
+`packets`, `signal`, `errors`, `humidity`, `pressure`, `gas`, `power`, `current` and
+`sensorVoltage`, left out for the default layout. The last six need a server with
+`features.sensors`; a client does not send them to one without it.
 
 `view` is optional on a node card: `heard`, `observer`, `telemetry` or `poller`, the tab the card opens
 on, left out when that is Analytics. Any other value is dropped on import and the card is kept,

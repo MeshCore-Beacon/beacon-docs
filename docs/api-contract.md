@@ -471,8 +471,40 @@ Any other value of `range`, `interval` or `include`, or a `nodeId` that is not a
 | `airtimeTxSecs`, `airtimeRxSecs` | Seconds of radio time spent sending and receiving. Increase within the bucket, covering `counterSpanSecs`. |
 | `packetsReceived`, `packetsSent`, `receiveErrors` | Packet counts. Increase within the bucket, covering `counterSpanSecs`. |
 | `counterSpanSecs` | Seconds of elapsed time that the five counter increases in this point cover. Left out when zero. See below. |
+| `sensors` | The repeater's sensor channels, averaged over the bucket. Left out when no reading in the bucket carried one. See [Sensor channels](#sensor-channels). |
 
 Every field after `readings` is left out when no reading in the bucket carried it. Repeaters do not all report every field.
+
+#### Sensor channels
+
+A repeater with extra sensors sends them in its telemetry reply, one channel per sensor. `sensors`
+lists the channels a bucket saw, lowest first:
+
+```json
+"sensors": [
+  { "channel": 2, "temperatureC": 21.4, "humidityPct": 45.5, "pressureHpa": 1013.2, "iaq": 50, "iaqAccuracy": 3 },
+  { "channel": 3, "voltageV": 8.7, "currentA": 0.122, "powerW": 1.061 }
+]
+```
+
+| Field | Meaning |
+|---|---|
+| `channel` | 1 is the repeater's own board. Added sensors take 2 and up, in the order the firmware found them. The firmware sends no sensor names, so a client labels a channel by its number and by what it carries. |
+| `temperatureC` | Degrees C, one decimal. The board's own temperature stays in the point's `temperatureC` and is not repeated on channel 1. |
+| `humidityPct` | Relative humidity, 0 to 100, one decimal. |
+| `pressureHpa` | Barometric pressure in hPa, one decimal. |
+| `gasOhms` | A gas sensor's raw resistance in ohms. |
+| `iaq`, `iaqAccuracy` | An air quality index, 0 to 500, sent instead of `gasOhms` by firmware that computes one, and its accuracy 0 to 3 (3 is calibrated). In a bucket the accuracy is the lowest seen. A channel has `gasOhms` or `iaq`, never both. |
+| `voltageV`, `currentA` | A power monitor's bus voltage (two decimals) and current (three decimals). A reverse current is negative. |
+| `powerW` | Watts, three decimals. Voltage times current of each reading when the channel carried both, since the firmware's own figure is whole watts. |
+| `distanceM`, `percent`, `luminosityLux` | A range finder's distance in metres, a moisture sensor's percentage and a light sensor's lux. |
+
+Every field but `channel` is left out when the channel did not carry it. Averages are per channel
+and per field, over the readings that carried the field. Sensor channels are decoded when a reading
+is stored, so readings stored before a server had this carry none; nothing is filled in afterwards.
+
+A reply can also hold the repeater's position and an altitude. Beacon never decodes either, and no
+route returns the raw reply, so neither can be read from the API.
 
 The five counters (`airtimeTxSecs`, `airtimeRxSecs`, `packetsReceived`, `packetsSent`, `receiveErrors`) are running totals on the repeater. Beacon turns them into increases one pair at a time. A status reading is a reading whose stored `method` is `status`, whether or not it carries any counter: a status reply too short to carry counters is still a status reading. A pair is two consecutive status readings. A status reading without counters therefore takes part in a pair and breaks it (the pair adds nothing), and the next pair starts from that reading, not from the last one that had counters. Telemetry readings (`method` `telemetry`) are never part of a pair. The increases of a pair are credited to the bucket of the later reading. A pair gives the same answer whatever `range` was asked for, so the first pair of a range uses the newest status reading (by `method`) before the range as its earlier half.
 
@@ -1049,7 +1081,7 @@ Public, no key. Counts against the normal rate limit and is sent with `Cache-Con
 ```json
 {
   "minAppVersion": "2.3.0", "minWebVersion": "2.3.0", "serverVersion": "2.3.0",
-  "features": { "polling": true, "accounts": "off", "registration": false, "telemetryRequests": false, "alerts": false, "alertChannels": { "email": false, "push": false }, "atlasTelemetry": true, "atlasPoller": true, "atlas7d": true, "mapTelemetry": true, "appDeviceLabel": true },
+  "features": { "polling": true, "accounts": "off", "registration": false, "telemetryRequests": false, "alerts": false, "alertChannels": { "email": false, "push": false }, "atlasTelemetry": true, "sensors": true, "atlasPoller": true, "atlas7d": true, "mapTelemetry": true, "appDeviceLabel": true },
   "display": { "temperatureUnit": "c", "distanceUnit": "metric" },
   "limits": { "atlas": 20 }
 }
@@ -1077,6 +1109,7 @@ Swagger shows. Servers older than this endpoint return `404`. See
 | `alertChannels` | `{"email": bool, "push": bool}`: the channels this server sends alerts by. Always present. |
 | `push` | `{"server": "https://push.meshcorebeacon.ca", "pushId": "inst_…"}`: the push server the app gets a device handle from, and this server's Push ID there. Present only while `alertChannels.push` is true. See [Push delivery](#push-delivery). |
 | `atlasTelemetry` | True when the server accepts the `telemetry` Atlas view and `telemetryTiles` on node pins, and the `72h` [node telemetry](#node-telemetry) range. Always true on servers that have it. |
+| `sensors` | True when [node telemetry](#node-telemetry) points carry `sensors` and `telemetryTiles` takes the sensor tiles `humidity`, `pressure`, `gas`, `power`, `current` and `sensorVoltage`. Always true on servers that have it. A client sends those tile ids only when it is true; an older server answers them with `422`. |
 | `atlasPoller` | True when the server accepts the `poller` Atlas view on node pins. Always true on servers that have it. |
 | `atlas7d` | True when the server accepts the `7d` range on [`/me/atlas`](#atlas-sync). Always true on servers that have it. |
 | `mapTelemetry` | True when the server has [latest node telemetry](#latest-node-telemetry). Always true on servers that have it. It stays true when polling is off. A client shows its map telemetry toggle only when both `mapTelemetry` and `polling` are true. |
@@ -1434,7 +1467,8 @@ client reads `168h` in hourly buckets: `/nodes/{id}/activity?range=168h`, and
 `observerPublicKey`. `observerId` is the observer record with that key, or `null`. `tiles` (exactly
 four distinct metric ids, see [Atlas](atlas.md#choosing-the-observer-tiles)) and `view` (`heard`, `observer`, `telemetry` or `poller`, node pins only) are left out when not set.
 `telemetryTiles` (node pins only) is exactly four distinct ids from `battery`, `noise`, `uptime`,
-`airtime`, `temperature`, `packets`, `signal` and `errors`; it holds the Telemetry view's tiles,
+`airtime`, `temperature`, `packets`, `signal`, `errors` and, where `features.sensors` is true, the
+sensor tiles `humidity`, `pressure`, `gas`, `power`, `current` and `sensorVoltage`; it holds the Telemetry view's tiles,
 apart from `tiles`, which stay the Observer view's. It is left out when the default applies. A client
 ignores a `view` or field it does not know. An observer pin whose key now has a node
 record comes back as a node pin.
@@ -2030,7 +2064,8 @@ malformed reading (no `node_id`, an unknown `method`, a missing or unreadable `s
   160 bytes, and `battery_mv` and `temperature_c` when decoded). Any other value drops the message.
   Each `stats` key is present only if the repeater's reply was long enough to hold it.
 - A `battery_mv` of 0 means no voltage and is stored as none.
-- Beacon decodes the parts of `lpp` that parse and keeps the bytes.
+- Beacon decodes the parts of `lpp` that parse and keeps the bytes: the board's voltage and
+  temperature, and the [sensor channels](#sensor-channels). A position or altitude in it is skipped.
 - A reading is stored once per repeater, observer, `tag` and `method`. With no `tag`, `sampled_at`
   stands in for it. The same reading arriving twice is stored once.
 - Beacon keeps at most one new reading per observer, repeater and `method` every 5 minutes of
