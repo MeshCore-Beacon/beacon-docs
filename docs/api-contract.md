@@ -1080,7 +1080,7 @@ Public, no key. Counts against the normal rate limit and is sent with `Cache-Con
 
 ```json
 {
-  "minAppVersion": "2.3.0", "minWebVersion": "2.3.0", "serverVersion": "2.3.0",
+  "minAppVersion": "2.3.4", "minWebVersion": "2.3.4", "serverVersion": "2.3.4",
   "features": { "polling": true, "accounts": "off", "registration": false, "telemetryRequests": false, "alerts": false, "alertChannels": { "email": false, "push": false }, "atlasTelemetry": true, "sensors": true, "atlasPoller": true, "atlas7d": true, "mapTelemetry": true, "appDeviceLabel": true },
   "display": { "temperatureUnit": "c", "distanceUnit": "metric" },
   "limits": { "atlas": 20 }
@@ -1089,7 +1089,7 @@ Public, no key. Counts against the normal rate limit and is sent with `Cache-Con
 
 `minAppVersion` and `minWebVersion` are the oldest BEACON Mobile and Beacon Web releases allowed
 to use this server, as strict `X.Y.Z` strings. Each is the higher of the server's built-in floor
-(`2.3.0` for both since server 2.3.0) and the operator's `mobile.min_app_version` /
+(`2.3.4` for both since server 2.3.4) and the operator's `mobile.min_app_version` /
 `web.min_web_version`. Older servers can send `null` for no requirement, so keep handling it. With
 `websocket.require_origin` on, `minAppVersion` is at least `2.1.1`, the first release that sends a
 [WebSocket ticket](#websocket-ticket); the built-in floor is already above that. `serverVersion` is the server's API version (`X.Y.Z`, no `v`), the same value
