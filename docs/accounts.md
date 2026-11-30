@@ -275,9 +275,10 @@ A live session or token is never touched by it.
 
 ## Portal sign-in
 
-`accounts.mode: portal` is for a deployment that already has its own sign-in portal. Users sign
-in at the portal and Beacon trusts its answer. The portal is not part of Beacon and its side is
-not documented here. Most servers want `local`.
+`accounts.mode: portal` is designed to work only with the project's own MeshMapper instance,
+which signs its users in through the MeshMapper portal. Users sign in at the portal and Beacon
+trusts its answer. The portal is not part of Beacon and its side is not documented here. It is
+not supported for other deployments: use `local`.
 
 ```yaml
 accounts:

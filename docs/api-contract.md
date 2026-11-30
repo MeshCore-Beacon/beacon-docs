@@ -1128,7 +1128,7 @@ Swagger shows. Servers older than this endpoint return `404`. See
 | Flag | Meaning |
 |---|---|
 | `polling` | True when [repeater polling](repeater-polling.md) is enabled on this server. Clients show the reading charts only when it is true. |
-| `accounts` | A string: `"off"`, `"local"` or `"portal"`. `"local"` and `"portal"` mean [user accounts](#user-accounts) are on; `"portal"` is sign-in through the operator's own [sign-in portal](accounts.md#portal-sign-in). |
+| `accounts` | A string: `"off"`, `"local"` or `"portal"`. `"local"` and `"portal"` mean [user accounts](#user-accounts) are on; `"portal"` is sign-in through the MeshMapper portal ([Portal sign-in](accounts.md#portal-sign-in)). |
 | `registration` | True when new sign-ups are open. Only meaningful when `accounts` is `"local"`; always `false` for `"portal"`. |
 | `portalUrl` | The portal's base address. Present only when `accounts` is `"portal"`. |
 | `telemetryRequests` | True when [telemetry requests](#telemetry-requests) are on: polling and accounts are on, `BEACON_SECRET_KEY` is set and `polling.requests_per_user` is not 0. |
@@ -1299,7 +1299,7 @@ Backup details are in [Backup and export](backup-export.md).
 
 ### User accounts
 
-Off unless `accounts.mode` is `local` ([User accounts](accounts.md)) or `portal` ([Portal sign-in](accounts.md#portal-sign-in)). With it off every route below,
+Off unless `accounts.mode` is `local` ([User accounts](accounts.md)) or `portal` (the project's own MeshMapper instance only, see [Portal sign-in](accounts.md#portal-sign-in)). With it off every route below,
 under `/api/v1/auth` and `/api/v1/me`, answers `404` with code `accounts_disabled`, and no cookie is set.
 These are separate from the operator records at `/admin/accounts`.
 

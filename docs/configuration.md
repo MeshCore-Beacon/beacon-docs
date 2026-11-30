@@ -436,9 +436,9 @@ set (plain `http` for `localhost` and `127.0.0.1`). The Docker stacks already se
 neither set, `mode: local` or `mode: portal` stops startup with an error naming `DOMAIN`. The old
 `accounts.public_url` key is no longer read; a leftover one is ignored with a warning at startup.
 
-`portal` is for a deployment that already has its own sign-in portal: users sign in there and
-Beacon keeps no password or email address. The portal is not part of Beacon and is not
-documented here, so most servers want `local`. The client secret is `BEACON_PORTAL_SECRET` in
+`portal` is designed to work only with the project's own MeshMapper instance: users sign in at
+the MeshMapper portal and Beacon keeps no password or email address. The portal is not part of
+Beacon and is not documented here. It is not supported for other deployments: use `local`. The client secret is `BEACON_PORTAL_SECRET` in
 the environment, never in the file. `portal` does not read the `mail` block, and
 `alerts.email.enabled: true` stops startup with it. See
 [Portal sign-in](accounts.md#portal-sign-in).
