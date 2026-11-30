@@ -7,7 +7,7 @@ observers publish into, and stores what it hears. No broker, no data.
 
 An observer is a MeshCore device, or a bridge next to one, with a network link. It hears a LoRa
 packet, notes the signal strength, and publishes it to a broker under its own IATA (airport
-code) and public key. Beacon connects to the broker over secure WebSocket MQTT, decodes each
+code) and public key. Beacon connects to the broker over MQTT on a secure WebSocket (`wss://`), decodes each
 packet, works out whether it has already seen it through another observer or broker, stores it,
 and streams it to anyone connected to the web app.
 
@@ -24,7 +24,7 @@ observation per observer.
 
 If you run the broker, serve it with an RSA certificate. Most observers are ESP32 devices,
 and an ESP32 verifies an RSA certificate chain much faster than an ECDSA one. The same goes
-for the Beacon site when observers poll repeaters, where it was measured, see
+for the Beacon site when observers poll repeaters, which is where it was measured; see
 [An RSA certificate for the devices](repeater-polling.md#an-rsa-certificate-for-the-devices).
 
 A broker can also be a rebroadcaster: one that forwards what other MeshCore brokers carry. Beacon
@@ -56,7 +56,7 @@ Observers publish under `meshcore/{IATA}/{observer public key}/`:
 | `status` | Observer health, position and firmware | Update the observer record |
 | `neighbors` | The observer's neighbour list | Update neighbour links |
 | `polling` | An observer's claim: the repeaters it polls and how its polls went | Store it for [repeater polling](repeater-polling.md) and pick a poller per repeater. Ignored unless `polling.enabled` is true. |
-| `telemetry` | A repeater reading from an observer | Store it when the observer has a live claim for that repeater. Ignored unless polling is on. |
+| `telemetry` | A repeater reading from an observer | Store it when the observer has a live claim for that repeater. With `polling.foreign_claims: check`, a reading with no claim behind it is stored as foreign instead of dropped. Ignored unless polling is on. |
 | `battery` | The same reading in the older format | Handled like `telemetry`. |
 | `internal` | Owner details from the broker login | Ignored. A Role 2 account is not sent it anyway. |
 

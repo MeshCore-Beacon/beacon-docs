@@ -58,9 +58,9 @@ tabs that card has: Analytics, Heard by, Observer, Telemetry and Poller. Every t
 only the open one also shows its name, so the row fits a phone in any language. Hover or long-press
 an icon for its name.
 
-The Analytics and Observer views end in a one-line footer. It never wraps: text that does not fit
+Every view except Heard by ends in a one-line bottom row. It never wraps: text that does not fit
 is cut short, and the info tip at its end lists every fact in full, with absolute times, followed
-by the help text. While a view's data is loading, or when it fails to load, the line says so.
+by the help text. While a view's data is loading, or when it fails to load, the row says so.
 
 Clicking a tile's graph on the web, or tapping it in the app, opens a large graph of that metric
 with exact values and zoom.
@@ -81,8 +81,8 @@ that node over the selected window:
   sparkline. The zero-RSSI / zero-SNR "no measurement" sentinel is excluded; a real zero SNR is
   included. These describe the receivers' side, not the node's radio health.
 - **Active hours**: hours in the window with at least one reception.
-- The footer has when the node was last seen on the left, and **Mean hops** (the average hop
-  count of those receptions) and the node's neighbor count on the right.
+- The bottom row has when the node was last heard on the left, and the mean hops (the average
+  hop count of those receptions) and the node's neighbor count on the right.
 - The dot before the name is green for recent and amber for stale. It is the server's `stale`
   verdict; the client does not infer online or offline. On an observer card it is online or
   offline.
@@ -97,7 +97,7 @@ for it.
 
 **Observer** appears when the node is also an observer, and is the only view of an observer card.
 It shows what that observer received and reported over the window, in four tiles. A new card
-shows Airtime, Battery, Packet types and Noise floor. The footer has **Online** or **Offline**
+shows Airtime, Battery, Packet types and Noise floor. The bottom row has **Online** or **Offline**
 with the last status time on the left, and the radio frequency and spreading factor on the right.
 Its info tip adds the full radio settings, and the uptime when no tile is showing it.
 
@@ -140,23 +140,51 @@ the info tip says so.
 ### The tab a card opens on
 
 On a server with [repeater polling](repeater-polling.md) on (`features.polling`), a card for a
-repeater or room server gets a **Telemetry** tab when an observer is assigned to poll it, or when
-it has readings from the last 30 days. The tab keeps its own four tiles, chosen from battery,
-noise floor, uptime, airtime, temperature, packets, signal and errors, separate from the Observer
-view's tiles. A new card shows battery, noise floor, uptime and airtime. Both the tab and the
-tiles are saved with the card as `view: "telemetry"` and `telemetryTiles`. A card pinned to
-Telemetry that loses the tab opens on Analytics.
+repeater or room server gets a **Telemetry** tab when Beacon has telemetry for it: an observer is
+assigned to poll it, or it has readings from the last 30 days, whichever observer took them. A
+repeater nobody polls has no readings and no tab.
+
+The tab keeps its own four tiles, separate from the Observer view's tiles. A new card shows
+battery, noise floor, uptime and airtime. Each tile's label opens the list of the others:
+
+- Battery, noise floor, uptime, airtime, packets, signal and errors are always offered.
+- Temperature is offered while the repeater has temperature readings in the window.
+- Humidity, pressure, gas, power, current and sensor voltage are the sensor tiles. Each is offered
+  only while the repeater has readings of it in the window, so a repeater without extra sensors
+  never lists them. A sensor tile shows the lowest sensor channel that carries its value; the
+  node's Telemetry panel charts every channel.
+
+The gas tile reads **Air quality** when the sensor sends an index instead of a resistance. It then
+carries a chip that says how far the sensor's own calibration has got, from 0/3 to 3/3. Below 3 the
+index is an estimate and can still change a lot. The Telemetry panel's air quality chart carries
+the same status in words ("Calibrating (1/3)", "Calibrated (3/3)").
+
+The tab's bottom row always says when the last reading was. While an observer is assigned it
+reads "Polled", the time and the poller's name. With no observer assigned it reads "Last reading"
+and the time, with "Not polled" on the right. Readings taken by an observer this server does not
+manage are tagged in the same row: "Foreign source" or "Includes foreign readings", or "Local
+source" or "Includes local readings" when the observer runs in local mode. The tag then stands in
+for "Not polled", because the repeater is polled, only not by this server. See
+[Foreign observers](repeater-polling.md#foreign-observers).
+
+Both the tab and the tiles are saved with the card as `view: "telemetry"` and `telemetryTiles`. A
+card pinned to Telemetry that loses the tab opens on Analytics.
 
 On a server with polling on, a card for a node with the Poller tag gets a **Poller** tab, once the
-node is linked to its observer. Its four tiles are fixed: **Slots** (how
-many of its slots are used, split into its owner's own repeaters and requested ones, with a seat
-meter), **Answering** (how many of the repeaters it holds report `ok`, with a dot for each),
-**Readings** (readings Beacon received from it in the last 24 hours) and **Last claim** (when
-Beacon last received its claim and whether it accepts requests). The footer says how many repeaters
-it is the elected poller for. The card's open button opens the node on its Poller view. The tab is
-saved as
-`view: "poller"`, only to a server that reports `features.atlasPoller`; on another server the
-choice stays in the browser or app. A card pinned to Poller that loses the tab opens on Analytics.
+node is linked to its observer. Its four tiles are fixed:
+
+- **Slots**: how many of its slots are used, split into its owner's own repeaters and requested
+  ones, with a seat meter.
+- **Answering**: how many of the repeaters it holds report `ok`, with a dot for each.
+- **Readings**: readings Beacon received from it in the last 24 hours.
+- **Last claim**: when Beacon last received its claim and whether it accepts requests.
+
+The bottom row says how many repeaters it is the elected poller for. An observer in local mode
+sends no claim, so its Slots and Last claim tiles are empty, the second tile counts the repeaters
+it sent readings for, and the bottom row says "Local mode". The card's open button opens the node
+on its Poller view. The tab is saved as `view: "poller"`, only to a server that reports
+`features.atlasPoller`; on another server the choice stays in the browser or app. A card pinned to
+Poller that loses the tab opens on Analytics.
 
 In edit mode a card with more than one tab shows a pin. It is lit on the tab the card opens on.
 Press it on another tab to make the card open there; the choice is saved with the card.
@@ -204,7 +232,9 @@ picker ignores the field.
 
 `telemetryTiles` is optional on a node card and works the same way for the Telemetry tab: four
 different IDs, in tile order, from `battery`, `noise`, `uptime`, `airtime`, `temperature`,
-`packets`, `signal` and `errors`, left out for the default layout.
+`packets`, `signal`, `errors`, `humidity`, `pressure`, `gas`, `power`, `current` and
+`sensorVoltage`, left out for the default layout. The last six need a server with
+`features.sensors`; a client does not send them to one without it.
 
 `view` is optional on a node card: `heard`, `observer`, `telemetry` or `poller`, the tab the card opens
 on, left out when that is Analytics. Any other value is dropped on import and the card is kept,

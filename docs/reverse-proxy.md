@@ -161,16 +161,19 @@ is accepted and then closed with code `1013` (try again later) before `hello`. A
 upgrade attempts per IP per minute: beyond that the handshake gets `429` with `Retry-After: 60`.
 Both are set under `websocket:` in `config.yaml`.
 
-Behind a reverse proxy all of these only work with `server.trusted_proxies` set, or every
-visitor counts as the proxy's IP. Without it every visitor shares the proxy's budget and the
-site gets 429s under normal load. Beacon logs a warning at startup when limits are on and no
+Behind a reverse proxy all of these only work with `server.trusted_proxies` set. Without it
+every visitor counts as the proxy's IP and shares one budget, and the site gets 429s under
+normal load. Beacon logs a warning at startup when limits are on and no
 proxy is trusted, and once at runtime when a request carries forwarding headers it is ignoring.
 
 ## Split origins
 
 When the web app and the API are on different hosts, browsers may only open `/ws` from the
 page's own host unless the web origin is listed in `websocket.allowed_origins`
-(`https://*.example.com` covers every subdomain). REST CORS allows any origin by default.
+(`https://*.example.com` covers every subdomain). REST CORS allows any origin by default, which
+is enough for the public read-only API. With [user accounts](accounts.md) on, signed-in requests
+from the other origin also need the CORS settings in
+[Same site, and a web app on another origin](accounts.md#same-site-and-a-web-app-on-another-origin).
 
 ## Abuse controls
 

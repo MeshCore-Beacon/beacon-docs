@@ -7,7 +7,7 @@ Two deployment shapes, two file sets:
 
 | Shape | Edge | Files |
 |---|---|---|
-| Caddy in Docker (type 1, e.g. dev.meshcore.ca) | `docker-deployment-type1/data/Caddy/…` | `fail2ban/caddy/` |
+| Caddy in Docker (type 1, e.g. dev.meshcore.ca; the type 2 server host has the same Caddy files under `docker-deployment-type2/server/`) | `docker-deployment-type1/data/Caddy/…` | `fail2ban/caddy/` |
 | Host Apache in front of the containers (analyzer.meshmapper.net) | `app_config/apache/analyzer-vhost.snippet.conf` | `fail2ban/apache/` |
 
 ## 1. Edge: log + client-IP hygiene + manual block list
@@ -55,7 +55,9 @@ Three jails per box, same thresholds:
 | `beacon-api-sustained` | every `/api/` request | 1,000 in 1 h | a paced scraper (the day-0 Pi ran ~135/min for hours) never trips the flood rule; real sessions peak ~300/h |
 
 All three use `backend = polling` (the Debian default `systemd` cannot tail files) and a flat 10 min ban.
-Install:
+The jail files expect the log at `/opt/docker/beacon/data/Caddy/logs/access.json` (Caddy) or
+`/var/log/apache2/analyzer-ssl-access.log` (Apache); change `logpath` in `jail.d/beacon-http.conf`
+if yours is elsewhere. Install from `fail2ban/caddy/` or `fail2ban/apache/`, whichever matches the box:
 
 ```bash
 sudo cp filter.d/*.conf /etc/fail2ban/filter.d/

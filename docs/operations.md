@@ -33,9 +33,9 @@ rotate on its own, so the deployment templates cap every service at three files 
 A compose file of your own without that block does not rotate at all; add it, or set the cap
 for every container in `/etc/docker/daemon.json`.
 
-Set `log.level` (`debug`, `info`,
-`warn`, `error`; default `info`) and `log.format` (`text` or `json`) in `config.yaml`, or
-override them with `LOG_LEVEL` and `LOG_FORMAT`. Invalid values stop startup.
+Set `log.level` (`debug`, `info`, `warn`, `error`; default `info`) and `log.format` (`text` or
+`json`) in `config.yaml`, or override them with `LOG_LEVEL` and `LOG_FORMAT`. Invalid values
+stop startup.
 
 Every record has a `component`. Ingest records add the broker name; HTTP completion records
 add the validated client address, route, status and duration. Query strings and WebSocket
@@ -53,7 +53,8 @@ docker compose logs -f caddy    # the proxy
 ```
 
 Caddy also writes a JSON access log to `data/Caddy/logs/access.json`, which the fail2ban rules
-in [`app_config/fail2ban/`](../app_config/fail2ban/README.md) read.
+in [`app_config/fail2ban/`](../app_config/fail2ban/README.md) read. Caddy rolls that file itself,
+at 100 MiB, and keeps 20 files.
 
 ## Where the data lives
 
@@ -73,17 +74,22 @@ Everything persistent is under `data/` next to `docker-compose.yml`:
 After every start, once the server listens, Beacon retries every stored channel message it
 could not decrypt against the configured keys, so a key added to `config.yaml` surfaces its
 channel's history. Keys a MeshMapper import adds queue their channels on the same background
-job. It runs one pass at a time, in batches of 500 packets, paced by
-[`readmodels.fill.duty`](#pacing-the-backfills) alone (no `min_pause`), and stops after 30
-minutes, pauses included; whatever it did not reach is retried after the next start. A packet it
-has started is finished (within 30 s), so a stop does not leave a message half stored. The log shows `channel message backfill started`
-with `packets`, then `channel message backfill done: N previously-undecrypted channel
-message(s)` with `decrypted` and `duration` (or a `WARN` that it stopped after 30 minutes, or
-`channel message backfill stopped by shutdown`).
-Messages it stores are not broadcast over the WebSocket, and their hours are re-rolled for the
-historical stats. A packet heard live before the backfill reaches it is decrypted by ingest
-instead: its message is stored once either way, its hours are re-rolled too, and, as a live
-message, it is broadcast over the WebSocket with its original `sentAt`.
+job.
+
+- **Pace.** It runs one pass at a time, in batches of 500 packets, paced by
+  [`readmodels.fill.duty`](#pacing-the-backfills) alone (no `min_pause`).
+- **Time limit.** A pass stops after 30 minutes, pauses included. Whatever it did not reach is
+  retried after the next start. A packet it has started is finished (within 30 s), so a stop
+  does not leave a message half stored.
+- **Log.** `channel message backfill started` with `packets`, then
+  `channel message backfill done: N previously-undecrypted channel message(s)` with `decrypted`
+  and `duration`. A pass cut short logs a `WARN` that it stopped after 30 minutes, or
+  `channel message backfill stopped by shutdown`.
+- **What clients see.** Messages the backfill stores are not broadcast over the WebSocket, and
+  their hours are re-rolled for the historical stats. A packet heard live before the backfill
+  reaches it is decrypted by ingest instead: its message is stored once either way, its hours
+  are re-rolled too, and, as a live message, it is broadcast over the WebSocket with its
+  original `sentAt`.
 
 ## Stopping the server
 
@@ -116,7 +122,7 @@ if you want more history.
 | `packets.retention` | `168h` (7 days) | Packets, observations and channel messages |
 | `analytics.rollup_retention` | `2160h` (90 days) | Hourly stats rollups. Also the longest window the stats endpoints accept |
 | `telemetry.retention` | `744h` (31 days) | Observer telemetry snapshots |
-| `polling.reading_retention` | `744h` (31 days) | Repeater readings from [repeater polling](repeater-polling.md). At least `1h` |
+| `polling.reading_retention` | `744h` (31 days) | Repeater readings from [repeater polling](repeater-polling.md). At least `1h`. Readings are never deleted sooner than four times `polling.direct_window` (4 hours by default, 48 hours at most), which the poller checks need |
 | `routes.retention` | `336h` (14 days) | Known routes, counted from when a route was last seen |
 | `nodes.delete_after` | `720h` (30 days) | Nodes not heard from |
 | `observers.delete_after` | off | Observers not heard from. Opt in by setting a duration |
@@ -151,10 +157,12 @@ log line. There are no other metrics for these features.
 | `users_cleanup` | 1 hour | accounts are on | Removes ended sessions, spent or expired links and stale unconfirmed sign-ups |
 | `polling_election` | 1 minute | polling is on | Picks the poller and standbys for each repeater |
 | `polling_corroborate` | 5 minutes | polling is on | Counts how many other observers heard each reading's reply |
-| `polling_cleanup` | 1 hour | always | Removes claims a day after they were received and readings older than `polling.reading_retention`. It runs with polling off too, so what an earlier run stored still ages out |
-| `requests_offline` | 1 hour | telemetry requests are on | Turns off requests for repeaters no observer has heard for `polling.offline_disable_days` |
+| `polling_cleanup` | 1 hour | always | Removes claims (foreign ones included) a day after they were received, assignments whose observer no longer claims the repeater, and readings older than `polling.reading_retention`. It runs with polling off too, so what an earlier run stored still ages out |
+| `requests_offline` | 1 hour | telemetry requests are on | Turns off requests for repeaters no observer has heard for `polling.offline_disable_days` days, and for repeaters that are themselves observers |
 | `alerts_eval` | 5 minutes | an alert channel can send | Evaluates the alert rules |
-| `alerts_send` | 1 minute | an alert channel can send | Sends queued alert mail and push notices |
+| `alerts_send` | 1 minute | an alert channel can send | Sends queued alert mail and push notices. A notice not delivered within 2 hours is dropped |
+
+None of these jobs run on a [read-only server](configuration.md#read-only-mode).
 
 Account mail (confirmation, reset and notice mail) is not a job. A worker sends it as it is
 queued, and a failure is logged as `mail not sent`.
@@ -222,6 +230,13 @@ If you run the [daily plan check](#turning-on-the-daily-check), also confirm its
 before and after the deploy. Maintainers run the plan checks before every server release; see
 [Before a release](#before-a-release).
 
+The migration notes in the rest of this section cover `004` to `061`, which 2.1.0 runs when
+you upgrade from 2.0.x; skip them if you already run 2.1 or later. Migrations `062` to `097`
+(the releases after 2.1.0, up to 2.3.4; there is no `088`) need no pre-build. Almost all of them
+create tables or add columns and take seconds. The one index built on a large existing table is `086`, on `packets`; see
+[Upgrading to 2.3.0](upgrading.md#upgrading-to-230-from-220). The steps for each release are in
+[Upgrading](upgrading.md).
+
 ### How startup migrations wait for locks
 
 Each migration statement runs with `lock_timeout = 30s`. When a statement times out on a lock,
@@ -248,7 +263,7 @@ Migrations `011` to `024` (the small-table release) are one statement per file: 
 Together they take seconds at boot. Each drop needs a brief lock on its table, so run the
 check above first and don't start an external `pg_dump` or a long transaction against those
 four tables during the upgrade; a blocked drop stops startup after about two minutes as
-described below, and the next start resumes where it stopped. Afterwards, compact the two
+described above, and the next start resumes where it stopped. Afterwards, compact the two
 tables once; see [Compacting observers and channels](#after-upgrading-compacting-observers-and-channels).
 
 Migration `058` sets `fillfactor = 50` on `nodes`. It only changes the table's settings (no
@@ -730,13 +745,13 @@ FROM pg_stat_user_tables WHERE relname IN ('observers', 'channels', 'nodes');
 ```
 
 Between the two samples, nearly all new updates (`n_tup_hot_upd` growth over `n_tup_upd`
-growth) should be HOT; before this release only a few percent were. Sessions holding long
+growth) should be HOT; before the small-table release only a few percent were. Sessions holding long
 snapshots lower it somewhat.
 
 **Rollback.** None needed for the rewrite; it changes no data.
 
-Type-filtered node pages (`/nodes` with a node type) are slower in this release on purpose.
-They now read the whole `nodes` table like the unfiltered page: about 5-12 ms on a large
+Type-filtered node pages (`/nodes` with a node type) are slower since the small-table release,
+on purpose. They read the whole `nodes` table like the unfiltered page: about 5-12 ms on a large
 deployment's 68,000 nodes, against 1.4 ms with the dropped `(node_type, last_seen)` index. That
 index held `last_seen`, which every node advert rewrites (about 1.1 million times a day on that
 deployment). In a benchmark of 100,000 `last_seen` updates it added 31 % WAL and 22 % time, more
@@ -777,10 +792,9 @@ reads exactly those and keeps the ones heard at a requested site. More, and it r
 5,000 messages first, which fills the page for sites heard often; a page that leaves short is read
 from all the messages sent since then, which is what it asked for. Sender clocks put
 `sentAt` anywhere, so neither the message order nor a site's range bounds `since` by itself.
-While the process does not trust the table, those pages answer `503` with `Retry-After: 30`;
-until this release `/messages` with `iatas` and `since` or `scope` ran the previous statement
-instead, trusted or not. Pages without `iatas` or `scope` never read the table. Responses are
-the same as the previous statements' in every case.
+While the process does not trust the table, those pages answer `503` with `Retry-After: 30`.
+The other pages (no `iatas` and no `scope`, or `scope` with `since` and no `iatas`) never read
+the table and are not affected. Responses are the same as the previous statements' in every case.
 
 On a production-size copy (warm): `/messages` with one busy site and a scope it never had went
 from 241,633 buffers (916 ms) to 6 buffers; a busy site and its busiest scope, five pages, from
@@ -843,8 +857,8 @@ complete and the one-time verification has passed. It drops trust:
 Each restore after a drop logs `read model trusted again: its pages are served from it`.
 
 A reconcile that repairs rows logs `cmi reconcile repaired N pair(s): a writer bypassed the read model`.
-Something stored messages without recording their sites. On a single server running this
-release that should not happen. Running two server versions that both write to one database at
+Something stored messages without recording their sites. On a single server that should not
+happen. Running two server versions that both write to one database at
 the same time is not supported; if it happens, the pairs the older one leaves out are repaired
 within one reconcile interval.
 
@@ -899,20 +913,33 @@ TRUNCATE channel_message_iatas;
 Then restart the server. It backfills and verifies again as on the first install.
 
 A later release will drop `idx_channel_messages_channel` and `idx_channel_messages_sent_brin`.
-Run this release for at least a week before upgrading to that one.
+Run a release with this read model (2.1.0 or later) for at least a week before upgrading to
+that one.
 
 ## Read models: packets by site
 
 `packet_sites` holds one row for each packet and each site (IATA) that heard it, at that site's
 latest hearing. Each row also copies the packet's payload type, route type, scope and first
 hearing. The observation insert writes the row in the same statement, so a stored observation
-always has its row. A background reconcile repairs the newest rows every 5 minutes, an hourly
-audit refills a random older slice of 500,000 observations (picked by row, so every
-observation is as likely to be audited however sparse the old ids are), and a front sweep every 30 seconds keeps the newest
-index entries dense. On a large deployment (about 7.4 million rows) it takes about 1.6 GB:
-heap 484 MB, primary key 285 MB, `idx_packet_sites_site` 419 MB, `idx_packet_sites_site_type`
-353 MB, `idx_packet_sites_site_scope` 53 MB, `idx_packet_sites_late` 4 MB and
-`idx_packet_sites_early` (about empty) 8 kB and `idx_packet_sites_site_scope_type` 61 MB.
+always has its row. Three background jobs look after it:
+
+- a reconcile repairs the newest rows every 5 minutes;
+- an hourly audit refills a random older slice of 500,000 observations (picked by row, so
+  every observation is as likely to be audited however sparse the old ids are);
+- a front sweep every 30 seconds keeps the newest index entries dense.
+
+On a large deployment (about 7.4 million rows) the table takes about 1.6 GB:
+
+| Part | Size |
+|---|---:|
+| Heap | 484 MB |
+| Primary key | 285 MB |
+| `idx_packet_sites_site` | 419 MB |
+| `idx_packet_sites_site_type` | 353 MB |
+| `idx_packet_sites_site_scope_type` | 61 MB |
+| `idx_packet_sites_site_scope` | 53 MB |
+| `idx_packet_sites_late` | 4 MB |
+| `idx_packet_sites_early` (about empty) | 8 kB |
 
 While the server process trusts the table, `/packets` pages with `iatas`, `iata`, `region` or
 `regionId` (region pages) read it:
@@ -982,7 +1009,7 @@ On the first start the server fills the table in the background:
    `packet_sites backfill progress` line with `ids_done`, `ids_remaining`,
    `observations_done`, `observations_remaining` and `eta`, then
    `packet_sites backfill complete`. The observation counts are the planner's estimates from
-   the table statistics, and `eta` follows them, so it no longer counts empty ids as work.
+   the table statistics, and `eta` follows them, so empty ids do not count as work.
    On a large deployment (29.4 million observations over about 766 million ids) that is about
    60 slices; expect roughly twice the fill work, about 10 to 40 minutes, longer on a slow disk
    or a lower `duty`, and a few GB of WAL.
@@ -1032,7 +1059,7 @@ complete and the one-time verification has passed. It drops trust:
 
 Each restore after a drop logs `read model trusted again: its pages are served from it`.
 
-On a single server running this release, repairs should not happen. Running two server versions
+On a single server, repairs should not happen. Running two server versions
 that both write to one database at the same time is not supported; if it happens, the rows the
 older one leaves out are repaired within one reconcile interval, and trust returns two clean
 reconciles later.
@@ -1108,7 +1135,7 @@ Three page families are served only from data the server prepares, and answer `5
 | Pages | Ready when | Kill switch |
 |---|---|---|
 | `/packets` with `iatas`, `iata`, `region` or `regionId` | this process trusts `packet_sites` | `readmodels.packet_sites.enabled: false` |
-| `/channels/{id}/messages` and `/messages` with `iatas`, or with `scope` and no `since` (not `/messages` with `iatas` and `since` or `scope`) | this process trusts `channel_message_iatas` | `readmodels.cmi.enabled: false` |
+| `/channels/{id}/messages` and `/messages` with `iatas` (with or without `since` or `scope`), or with `scope` and no `since` | this process trusts `channel_message_iatas` | `readmodels.cmi.enabled: false` |
 | `/observers/{id}/adverts` | the [payload-type backfill](#after-upgrading-observation-payload-types) is done | none |
 
 A kill switch set to `false` keeps those pages off (`503`) until it is set back. Every other
@@ -1139,7 +1166,7 @@ disk: on an 8 vCPU, 3.8 GB RAM test server with a rotational disk, the first `pa
 drove I/O pressure to `full avg10=78%` (`/proc/pressure/io`) and the whole machine stalled
 twice, sshd and journald included, until it was rebooted.
 
-Each fill now paces itself by duty cycle. After each slice or batch it sleeps
+Each fill paces itself by duty cycle. After each slice or batch it sleeps
 `max(min_pause, elapsed × (1 − duty) / duty)`, where `elapsed` is how long that slice took, so
 it is busy at most `duty` of the time. A slow disk makes each slice slower, which stretches the
 pauses on its own. Pacing changes only when the fills run: they write the same rows, the
@@ -1185,37 +1212,45 @@ Region `/packets` pages with a window, scopes or types, and `/messages` pages wi
 `/messages` with `since`, at most the messages sent since then. The worst case is a quiet site
 with `since` near the oldest retained message: it reads every message sent since then, which for an
 old `since` is effectively the whole message history. On a production-size copy (196,000
-messages) that took 2,907 buffers and 148 ms. Until this release a region page whose bounded reads ran out of budget (a sparse filter such as
-a narrow window, an `until` well in the past, or rare payload types over busy sites), and
-`/messages` with `iatas` and `since` or `scope`, ran the previous release's statements on a
-two-connection `api_slow` pool with a 120 s statement limit. That pool and its
-`database.slow_pool_size` key are gone; those pages run on the pool their plan class picks
-(`api_custom`, 35 s; `api_legacy` under the `single` layout), like every other page.
+messages) that took 2,907 buffers and 148 ms.
 
-A region page with a window seeks from it. Its rows are first heard in `[since, until]`, so
-almost all of them were heard at a site within 30 minutes of that: each site's range is read
-from `until` + 30 minutes (or the page cursor, when lower) down to `since` − 30 minutes, and
-stops at the page. Two partial indexes hold the only rows that can lie outside those bounds:
-`idx_packet_sites_late`, the rows heard at a site more than 30 minutes after their packet was
-first heard (a re-hearing hours or days later; about 0.8 % of the rows), and
-`idx_packet_sites_early`, the rows heard more than 30 minutes before it (ingest clamps hearing
-times to 30 minutes of its own clock, so it stays about empty). A page reads about its own rows,
-the 30 minutes above `until` and the late rows above that; a sparse filter reads at most its
-window. Scoped pages do the same per site and scope. With a type filter, each site's (or site and
-scope's) range is read per (payload type, route type) pair instead, on `idx_packet_sites_site_type`
-or `idx_packet_sites_site_scope_type`, so a rare type reads at most a page per pair: a page costs
-at most the pairs times its size, however sparse the filter. That holds up to 4,096 ranges (sites
-times scopes times type pairs; a region page with up to 8 pairs is always under it). Above it the
-page reads each site or site-and-scope range with the types as a filter, as an untyped page does:
-cheap while the filter is dense, but a sparse filter then reads each range down to the window.
-Only requests naming thousands of combinations get there; the worst measured, every known site
-(562) with every scope (1,491) and one rare payload type, took 2.5 million buffers and 2.1 s
-without a window and 5.0 million buffers and 3.0 s with `until` a day back, on a warm
-production-size copy, nearly all of it probing the 838,000 mostly empty site-and-scope ranges.
-Pages are full until the last, and the
-rows, their order and `nextPageCursor` are those of the observations; where the previous
-statement had ended a page short at its scan floor, the new page is full and the walk returns
-the same rows in the same order.
+These pages run on the pool their plan class picks (`api_custom`, 35 s; `api_legacy` under the
+`single` layout), like every other page. The 2.1 development builds ran the sparse ones (a
+narrow window, an `until` well in the past, rare payload types over busy sites, and `/messages`
+with `iatas` and `since` or `scope`) on a separate `api_slow` pool with a 120 s statement
+limit. That pool and its `database.slow_pool_size` key are gone.
+
+**A window.** A region page with a window seeks from it. Its rows are first heard in
+`[since, until]`, so almost all of them were heard at a site within 30 minutes of that: each
+site's range is read from `until` + 30 minutes (or the page cursor, when lower) down to
+`since` − 30 minutes, and stops at the page. Two partial indexes hold the only rows that can lie
+outside those bounds:
+
+- `idx_packet_sites_late`: the rows heard at a site more than 30 minutes after their packet was
+  first heard (a re-hearing hours or days later; about 0.8 % of the rows).
+- `idx_packet_sites_early`: the rows heard more than 30 minutes before it. Ingest clamps
+  hearing times to 30 minutes of its own clock, so it stays about empty.
+
+A page reads about its own rows, the 30 minutes above `until` and the late rows above that; a
+sparse filter reads at most its window. Scoped pages do the same per site and scope.
+
+**A type filter.** Each site's (or site and scope's) range is read per (payload type, route
+type) pair instead, on `idx_packet_sites_site_type` or `idx_packet_sites_site_scope_type`, so a
+rare type reads at most a page per pair: a page costs at most the pairs times its size, however
+sparse the filter.
+
+**Very large requests.** That holds up to 4,096 ranges (sites times scopes times type pairs; a
+region page with up to 8 pairs is always under it). Above it the page reads each site or
+site-and-scope range with the types as a filter, as an untyped page does: cheap while the
+filter is dense, but a sparse filter then reads each range down to the window. Only requests
+naming thousands of combinations get there. The worst measured, every known site (562) with
+every scope (1,491) and one rare payload type, took 2.5 million buffers and 2.1 s without a
+window and 5.0 million buffers and 3.0 s with `until` a day back, on a warm production-size
+copy, nearly all of it probing the 838,000 mostly empty site-and-scope ranges.
+
+**Results.** Pages are full until the last, and the rows, their order and `nextPageCursor` are
+those of the observations. Where the previous statement had ended a page short at its scan
+floor, the new page is full and the walk returns the same rows in the same order.
 
 Measured on a copy of a large production database (29.4 million observations; warm; every region
 and message statement a request runs, page by page):
@@ -1764,8 +1799,8 @@ scope's lookup becomes two full scans of the scope rollup table.
 No older image needs the six indexes for its plans; rebuilding them after a rollback is
 optional.
 
-Migration `053` drops `known_routes.last_reconfirmed_at`. No statement of this release reads
-it: route reconfirm stopped stamping it and its index went in earlier releases. The old values
+Migration `053` drops `known_routes.last_reconfirmed_at`. No statement reads it: route
+reconfirm stopped stamping it and its index went in earlier releases. The old values
 are gone for good (no client ever saw them). Every older image needs the column back before it
 starts, because its route evidence statement lists it and 2.0.7's reconfirm writes it:
 
@@ -1810,7 +1845,7 @@ databases:
 
 | Tier | Database | How it plans | Checks | Who runs it |
 |---|---|---|---|---|
-| `fixture` | A synthetic database built through the migrations | Plain `EXPLAIN` | Plan shapes, against the committed `baseline/fixture` | CI, on every server pull request |
+| `fixture` | A synthetic database built through the migrations | Plain `EXPLAIN` | Plan shapes, against the committed `baseline/fixture` | CI, on every push to the server's `dev` and `main` and on every pull request |
 | `local` | A copy of a large production database, or a restored dump | `EXPLAIN (ANALYZE, BUFFERS)`, read-only | Plan shapes and budgets, against your own `baseline/local` | Maintainers, before a release |
 | `prod` | A live production database | Plain `EXPLAIN`, read-only, 5 s per plan | Plan shapes only, no baseline | The server's [daily check](#turning-on-the-daily-check), or by hand through psql |
 
@@ -1837,7 +1872,8 @@ results to `planguard-out/`.
 
 ### Fixture tier
 
-CI builds the fixture and runs this tier on every pull request. To run it yourself you need an
+CI builds the fixture and runs this tier on every push to `dev` and `main` and on every pull
+request. To run it yourself you need an
 empty database with C collation on PostgreSQL 16 (CI pins 16.15):
 
 ```sql

@@ -7,7 +7,7 @@ recorder with a warning without affecting ingest.
 ## Enable a session
 
 Create a dedicated `0700` directory writable by the container user, mount it, and set both
-variables:
+variables. The directory path must be absolute:
 
 ```yaml
 services:
@@ -21,7 +21,9 @@ services:
 
 - The deadline is RFC 3339, at most 72 hours ahead. It survives restarts and is inactive
   once past. Don't generate a fresh deadline on every start.
-- Changing either setting needs a restart.
+- Changing either setting needs a restart. A setting Beacon cannot use (one variable without
+  the other, a deadline it cannot parse or more than 72 hours ahead, a directory that is not
+  private) logs `CPU profiling unavailable` at startup and the server runs without profiling.
 - Start with a deadline about a minute out, and compare process CPU, packet freshness, queue
   drops and database timeouts with an unprofiled period before running a longer session.
 - One Beacon process per directory. Keep it out of web roots, public backups and source
@@ -38,16 +40,16 @@ services:
 - Background task stacks carry a `task` label.
 - Shutdown or the deadline ends the active sample early and saves it.
 
-Limits: 8 MiB per profile; 256 MiB and 512 files per directory, counting metadata, leftovers
-and unrelated regular files (subdirectories are ignored). The recorder reserves room for a
-full capture first and stops at a limit. Nothing is deleted automatically. Files are `0600`;
+Limits: 8 MiB per profile; 256 MiB and 512 entries per directory, counting metadata, leftovers
+and unrelated files (a subdirectory counts as one entry; its contents and size do not). The
+recorder reserves room for a full capture first and stops at a limit. Nothing is deleted automatically. Files are `0600`;
 a `.partial` file is an interrupted capture.
 
 ## Reading the output
 
 Each `.pprof` has a `.pprof.json` sidecar with UTC start and end, the trigger, Go version,
-process CPU counters, goroutine count, and database-pool counters before and after (pool
-values are cumulative, so subtract). No SQL text or credentials.
+process CPU counters, goroutine count, and counters of the maintenance database pool before and
+after (the acquire counts and wait time are cumulative, so subtract). No SQL text or credentials.
 
 Copy completed files off the host privately, noting the image revision and digest. Then:
 

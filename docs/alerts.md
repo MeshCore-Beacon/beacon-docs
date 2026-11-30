@@ -24,7 +24,7 @@ alerts:
 | Channel | What it needs |
 |---|---|
 | `email.enabled` | `accounts.mode: local` with the [`mail` block](configuration.md#user-accounts) set. Any other mode stops startup. |
-| `push.enabled` | A Push ID in `push.id` and the Push secret in `BEACON_PUSH_SECRET`, from registering the server with the push server. See [Push](#push). Without them Beacon does not start. |
+| `push.enabled` | Accounts on, in any mode, plus a Push ID in `push.id` and the Push secret in `BEACON_PUSH_SECRET`, from registering the server with the push server. See [Push](#push). Without them Beacon does not start. |
 
 With both off (the default) every alert route answers `404 alerts_disabled`. With accounts off,
 alert routes answer `404 accounts_disabled`. The old `alerts.delivery` key stops startup with a
@@ -41,14 +41,17 @@ failing channel never holds back the other.
 
 A user sets rules per radio on their Atlas. A radio has one rule per kind. Which kinds a radio
 offers depends on what it is and what Beacon has seen it report. Kinds that need readings are
-offered for a repeater only while Beacon is polling it, meaning an observer holds it as a polling
-assignment right now; the user is told to request telemetry for it first (see
-[Requested telemetry](telemetry-requests.md)).
+offered for a repeater only while telemetry is arriving for it: an observer holds it as a polling
+assignment right now, or a trusted reading of it is under 36 hours old. The repeater does not have
+to be assigned a poller by this server. Readings from an observer that polls it on its own count
+too (see [Repeater polling](repeater-polling.md)). Otherwise the user is told to request telemetry
+for it first (see [Requested telemetry](telemetry-requests.md)).
 
 | Kind | Radios | Threshold |
 |---|---|---|
-| `gone_quiet` | all | Hours: 12, 24 or 48. Also 3 and 6 for observers and polled repeaters. |
+| `gone_quiet` | all | Hours: 3, 6, 12, 24 or 48. A repeater nobody polls is only heard through its adverts, so a short window can false-alarm on one; pick to suit the radio. |
 | `back_online` | all | None. Needs an enabled `gone_quiet` rule on the same radio. Notifies when that rule recovers. |
+| `telemetry_stopped` | repeaters and room servers with telemetry | Hours without a reading: 3, 6, 12, 24 or 48. Any trusted reading counts, status or telemetry. The clock runs from the newest reading or from when the rule was set, whichever is later, so there is no alert about the past. It notifies once, stays `firing` however long the readings stay away, also after `polling.reading_retention` has deleted the last one, and clears on the next reading. |
 | `clock` | repeaters, room servers | Seconds of drift: 300, 3600 or 86400. Fires after two adverts in a row beyond it. Beacon keeps the drift of each repeater's last 16 adverts, so a breach that came and went between two passes still fires once. |
 | `battery_low` | with a battery reading | Millivolts, 2500 to 5000. |
 | `battery_falling` | with a battery reading | Millivolts per day: 100, 200 or 300. |
@@ -63,20 +66,29 @@ One more announcement, `request_attention`, is not a rule. Every user who has a 
 gets one notice when it moves to `login_failed`, `admin_stopped` or `disabled`, and another if it
 recovers and fails again. It is sent whenever alerts are on.
 
-A rule is `ok`, `firing`, `inactive` (the data it needs is gone, for instance a repeater no
-observer polls any more) or `unknown` (not enough data yet).
+A rule is `ok`, `firing`, `inactive` (the data it needs is gone, for instance a repeater whose
+telemetry stopped arriving) or `unknown` (not enough data yet).
 Changing a threshold or turning a rule on resets it to `unknown` and starts from now, so there is
 no alert about the past. Taking a radio off the Atlas deletes its rules. A `back_online` rule whose
 `gone_quiet` rule is turned off or deleted reads `inactive` and sends nothing.
 
 The overview marks each radio `polled` while it has a current source of telemetry, which is what
-offers the 3 and 6 hour `gone_quiet` thresholds and the telemetry kinds. A repeater is polled while
-an observer holds it as a polling assignment (a standby counts). An observer is polled only if it
+offers the telemetry kinds. A repeater is polled while an observer holds it as a polling assignment
+(a standby counts), or while its newest trusted reading is under 36 hours old. The second case
+covers a repeater read by a poller this server does not assign (see
+[Repeater polling](repeater-polling.md)). An observer is polled only if it
 sent status telemetry in the last 24 hours. Old readings alone do not count, so a radio that was
 polled can turn `polled: false`; its telemetry kinds then move to `unavailable` with code
-`not_polled` (repeater) or `observer_no_data` (observer), and its telemetry rules read `inactive`.
+`not_polled` (repeater) or `observer_no_data` (observer), and its battery, temperature, noise and
+reboot rules read `inactive`. A `telemetry_stopped` rule is the exception. It exists to report
+exactly this, so once set it keeps its clock and its state: it cannot be turned on for a repeater
+that is not polled, but one that is already on still fires when the readings stop and stays
+`firing` after `polled` turns `false`.
+
 With `polling.enabled: false` no repeater is polled: every repeater reads `polled: false`, its
-telemetry kinds are `unavailable` with `not_polled` and its telemetry rules read `inactive`. Observer
+telemetry kinds are `unavailable` with `not_polled` and its battery, temperature, noise and reboot
+rules read `inactive`. So does a `telemetry_stopped` rule: with polling off no reading can arrive,
+and saying so about every repeater would only be noise. Observer
 status alerts do not depend on polling and carry on. When a kind is not offered
 the overview gives the reason as an English sentence and as a stable code (`unavailableCodes`), so
 clients can translate it. The codes are listed in the [API contract](api-contract.md#alerts).
@@ -88,9 +100,12 @@ clients can translate it. The codes are listed in the [API contract](api-contrac
   position is kept in the database. Every enabled rule is evaluated in the end.
 - A rule notifies when it changes into `firing`, and at most once every 6 hours. `rebooted` and
   `back_online` notify on the event itself, under the same 6 hour limit.
-- A rule goes back to `ok` only when the reading is clear of the threshold by some margin: 100 mV
-  for battery, 3 dB for noise, 1 degree for temperature. This stops a value at the edge from
-  flapping.
+- `battery_low`, `temperature` and `noise_high` fire when the two newest readings are both past
+  the limit, so one odd reading does not alert. With fewer than two readings the rule stays
+  `unknown`.
+- Such a rule goes back to `ok` only when the newest reading is clear of the threshold by some
+  margin: 100 mV for battery, 3 dB for noise, 1 degree C for temperature. This stops a value at the
+  edge from flapping.
 - Notices are sent every minute, and only for an evaluation pass that has finished, so the notices
   of one pass reach a user together. Notices of a pass that never finished (the process stopped) are
   sent once that pass is 15 minutes old.
@@ -112,8 +127,10 @@ clients can translate it. The codes are listed in the [API contract](api-contrac
 
 ## Email
 
-One message per user for each evaluation pass: subject "Beacon: 1 alert" or "Beacon: n alerts",
-one plain sentence per alert, and a link to `<public address>/?tab=Atlas`. The alert sender sends it
+One message per user for each evaluation pass: subject "Beacon: 1 alert" or "Beacon: n alerts"
+(with the instance's own name in place of "Beacon" when `VITE_APP_NAME` is set, see
+[User accounts](accounts.md#turn-them-on)), one plain sentence per alert, and a link to
+`<public address>/?tab=Atlas`. The alert sender sends it
 directly, not through the account mail queue, with a 30 second timeout for each message. A notice
 counts as mailed only once the SMTP server accepted it, and a mail that went out is never sent again,
 even when the push of the same notice is retried. A failed send is retried on the email channel's

@@ -94,7 +94,7 @@ Some pages are served only from data the server prepares in the background. Whil
 | `/channels/{id}/messages` with a location filter (`iata`, `iatas`, `region` or `regionId`), or with `scope` and no `since`; `/messages` with a location filter (with or without `since` or `scope`), or with `scope`, no `since` and no location filter | the server trusts its `channel_message_iatas` read model |
 | `/observers/{observerId}/adverts` | every observation carries its payload type |
 
-That happens during the first fill after an upgrade, during a repair, after a failed verification, until the observation payload-type backfill is done, and for as long as the operator turns a read model off (see [Operations](operations.md#pages-that-wait-for-a-read-model)). `/messages` with `iatas` and `since` or `scope` is in the table since 2.1: development builds of 2.1 served it from the observations whatever the read model's state, and answered `503` with `Retry-After: 5` when that pool was busy; that `503` is gone.
+That happens during the first fill after an upgrade, during a repair, after a failed verification, until the observation payload-type backfill is done, and for as long as the operator turns a read model off (see [Operations](operations.md#pages-that-wait-for-a-read-model)).
 
 ```
 HTTP/1.1 503 Service Unavailable
@@ -116,6 +116,8 @@ All errors use one shape:
 ```json
 { "error": { "code": "not_found", "message": "packet not found" } }
 ```
+
+The one exception is a path or method no route matches: the router answers those with a plain-text `404` or `405`, without the envelope.
 
 `code` is the HTTP status text in snake_case, so match on it or on the status. The account routes add their own codes, listed under [User accounts](#user-accounts). Codes in use: `bad_request`, `unauthorized`, `not_found`, `conflict`, `request_entity_too_large`, `unsupported_media_type`, `rate_limited`, `internal_server_error`, `service_unavailable`, `gateway_timeout`, `insufficient_storage`, and `deadline_exceeded` (a `503` from the [cost guards](#cost-guards)). A `503` `service_unavailable` with `Retry-After` can also mean a page is [waiting for server data](#pages-that-wait-for-server-data). A `503` `deadline_exceeded` with `Retry-After` from any endpoint means its query ran out of time; retry later or ask for a shorter window. A response the server cannot encode is a `500` `internal_server_error`, never an empty `200`.
 
@@ -140,21 +142,21 @@ A few lists return a plain array instead: the backfill endpoints, `/routes`, `/r
 A numeric `cursor` holds a millisecond, so rows that share the last row's millisecond can fall
 between two pages. `/packets`, `/nodes`, `/observers` and `/channels` also return
 `nextPageCursor` on a page with `hasMore`: an opaque string of at most 160 characters (512 on a
-sorted `/nodes` list) that marks the exact last row. Send it back as `pageCursor`. A walk by `pageCursor` returns every row once,
+sorted `/nodes` list, 64 on `/channels`) that marks the exact last row. Send it back as `pageCursor`. A walk by `pageCursor` returns every row once,
 including those ties. Don't parse or build it; today it reads `v1:<epoch µs>:<packet hash hex>`
 on `/packets` and `v1:<epoch µs>:<id>` on `/nodes` and `/observers`.
 
 | Endpoint | `pageCursor` | `nextPageCursor` |
 |---|---|---|
 | `/packets` without `iata`, `iatas`, `region`, `regionId` or `hashPrefix` | Wins over `cursor` when both are sent. | When `hasMore` |
-| `/packets` with `iata`, `iatas`, `region` or `regionId` (a region page), without `hashPrefix` | Wins over `cursor` when both are sent. | When `hasMore`, except on a page requested by a millisecond `cursor` alone that a sparse filter sent to the server's fallback statement |
+| `/packets` with `iata`, `iatas`, `region` or `regionId` (a region page), without `hashPrefix` | Wins over `cursor` when both are sent. | When `hasMore` |
 | `/packets` with `hashPrefix` | Checked, then ignored; `cursor` pages. | Not returned |
-| `/nodes`, `/observers` | Wins over `cursor` when both are sent. | When `hasMore` |
+| `/nodes`, `/observers` | Wins over `cursor` when both are sent. A [sorted `/nodes` list](#nodes) takes `pageCursor` only. | When `hasMore` |
 | `/channels` | Can't be combined with a positive `cursor` (`400`). | When `hasMore` |
 
-- `nextCursor` stays on every page with `hasMore` and keeps its meaning: rows strictly older than
-  that millisecond. Paging by `cursor` alone gives the same pages as before and still skips
-  rows tied on the boundary millisecond.
+- `nextCursor` stays on every page with `hasMore` (except a sorted `/nodes` list, which has
+  none) and keeps its meaning: rows strictly older than that millisecond. Paging by `cursor`
+  alone gives the same pages as before and still skips rows tied on the boundary millisecond.
 - On `/packets`, `/nodes` and `/observers`, send both: `cursor` set to `nextCursor` and
   `pageCursor` set to `nextPageCursor` when the page has both, `cursor` alone otherwise. A server
   older than 2.1.0 ignores `pageCursor` and still moves forward by `cursor`. Treat
@@ -163,7 +165,7 @@ on `/packets` and `v1:<epoch µs>:<id>` on `/nodes` and `/observers`.
   model, which it checks again after every start and drops on any doubt; otherwise they answer
   `503` (see [Pages that wait for server data](#pages-that-wait-for-server-data)). Keep sending
   both cursors whenever a page has both.
-- A malformed `pageCursor` is a `400` with message `invalid pageCursor` on those three
+- A malformed `pageCursor` is a `400` with message `invalid pageCursor` on all four
   endpoints, on every path, including the `/packets` paths that ignore it. A sorted `/nodes`
   list says `invalid pageCursor for this sort`. Start again from the first page without it. An
   empty `pageCursor` counts as absent.
@@ -318,7 +320,7 @@ Every shape has `type` and `raw` (payload hex). `type` uses the upper-case names
 | `CONTROL` | `flags`, `data`; other CONTROL sub-types |
 | `RAW` | Anything without a decoder (e.g. RAW_CUSTOM) |
 
-`decrypted` in `parsedPayload` is always `null` today. Decrypted channel text is served by the messages endpoints; direct messages are not decrypted.
+`decrypted` in `parsedPayload` is `null`, except on a `GROUP_TEXT` that Beacon decrypted into a stored channel message: packet detail then sets it to `{ "sender", "content", "sentAt" }` (`sentAt` in epoch ms). The messages endpoints serve the same text. Direct messages are not decrypted.
 
 An ADVERT payload:
 
@@ -365,7 +367,23 @@ Adverts with a bad signature are not decoded and have no `parsedPayload`.
 | `GET /nodes/{nodeId}/polling` | Which observer polls the node and when it last got a trusted reading. See [Node polling](#node-polling). |
 | `GET /nodes/{nodeId}/poller` | For a node that is a poller: how many of its slots are used and the repeaters it polls. See [Node poller](#node-poller). |
 
-`/nodes` params: `type` (1 companion, 2 repeater, 3 room server, 4 sensor) or `typeName`, the location filters, `name` (partial, case-insensitive), `scope`, `pubkey` (exact hex), `pubkeyPrefix`, `supportsMultibytePaths`, `supportsMultibyteTraces`, `poller` (`true` keeps only nodes with a stored polling claim, the server's own or a [foreign](#foreign-observers) one, and from 2.3.3 observers that sent readings and no claim in the last 24 hours, `false` drops them, omit for no filter; a value that is not a boolean answers `400`), `neighbors` (adds `neighborIds`), `sort`, `order`, `cursor`, `pageCursor`, `limit`. Summaries include `lastSeen` (when the node was last heard, epoch ms; list rows carry it from 2.1.1, node detail always has), `stale` (not seen within `nodes.stale_threshold`), `isPoller` (`true` when the node's public key has a stored polling claim, so it is an observer running polling firmware, assigned to a repeater or not; see [repeater polling](repeater-polling.md#seeing-the-readings)), `isForeignPoller` (`true` when that claim is a [foreign](#foreign-observers) one; from 2.3.1, treat a missing field as `false`), `defaultScope` (the transport scope last matched from the node's adverts, omitted when none; list rows carry it from 2.1.0, node detail always has) and, when `nodes.mark_foreign` is on, `possiblyForeign`. To list one scope's nodes, send `scope` rather than filtering rows: a server before 2.1.0 leaves `defaultScope` off list rows.
+`/nodes` params: `type` (1 companion, 2 repeater, 3 room server, 4 sensor) or `typeName`, the location filters, `name` (partial, case-insensitive), `scope`, `pubkey` (exact hex), `pubkeyPrefix`, `supportsMultibytePaths`, `supportsMultibyteTraces`, `poller`, `neighbors` (adds `neighborIds`), `sort`, `order`, `cursor`, `pageCursor`, `limit`.
+
+`poller=true` keeps only pollers, the nodes whose `isPoller` is `true` (below); `poller=false` drops them; omit it for no filter. A value that is not a boolean answers `400`.
+
+Besides the identity fields, a node summary carries:
+
+| Field | Meaning |
+|---|---|
+| `lastSeen` | When the node was last heard, epoch ms. List rows carry it from 2.1.1; node detail always has. |
+| `stale` | `true` when the node was not seen within `nodes.stale_threshold`. |
+| `isPoller` | `true` when the node is an observer running polling firmware: its public key has a stored polling claim, the server's own or a [foreign](#foreign-observers) one, whether or not it is assigned a repeater, or (from 2.3.3) it is a local poller. See [repeater polling](repeater-polling.md#seeing-the-readings). |
+| `isForeignPoller` | `true` when that claim is a [foreign](#foreign-observers) one. From 2.3.1; treat a missing field as `false`. |
+| `isLocalPoller` | `true` when the observer has no stored claim of either kind and sent a foreign reading in the last 24 hours, as the firmware's local mode does. `isForeignPoller` is then `false`. From 2.3.3; treat a missing field as `false`. |
+| `defaultScope` | The transport scope last matched from the node's adverts, omitted when none. List rows carry it from 2.1.0; node detail always has. |
+| `possiblyForeign` | Only when `nodes.mark_foreign` is on. See [Foreign repeater indication](#foreign-repeater-indication). |
+
+To list one scope's nodes, send `scope` rather than filtering rows: a server before 2.1.0 leaves `defaultScope` off list rows.
 
 Sorted node lists (2.1.0): `sort` is `lastSeen` (the default), `name`, `type` or `neighbors`, and `order` is `asc` (the default) or `desc`. `lastSeen` defaults to `desc`, the newest-first list; from 2.1.1 it also takes `asc`, oldest heard first, which is a sorted list like the others (a server before 2.1.1 answers it with a `400`). Every page says which order it is in with `sort` and `order` (`lastSeen` and `desc` by default). The orders match what the web's node table shows:
 
@@ -431,7 +449,7 @@ The readings that observers took from a repeater or room server when [repeater p
 | `interval` | `1h`, `6h`, `24h` | `1h` for `24h` and `72h`, `6h` for `168h`, `24h` for `720h` |
 | `include` | `untrusted` | none |
 
-Any other value of `range`, `interval` or `include`, or a `nodeId` that is not a UUID, is a `400`. An unknown node is a `404`. A node with no readings is a `200` with `polled` false and `points` empty. With polling off on the server the route still checks the node, so an unknown node is a `404`, and otherwise answers as for a node with no readings: `{"range":"168h","interval":"6h","polled":false,"untrustedReadings":0,"points":[]}`, with `range` and `interval` as asked or defaulted. A client can ask without checking `features` first.
+Any other value of `range`, `interval` or `include`, or a `nodeId` that is not a UUID, is a `400`. An unknown node is a `404`. A node with no readings is a `200` with `polled` false and `points` empty. With polling off on the server the route still checks the node, so an unknown node is a `404`, and otherwise answers as for a node with no readings: `{"range":"168h","interval":"6h","polled":false,"untrustedReadings":0,"foreign":"none","points":[]}`, with `range` and `interval` as asked or defaulted. A client can ask without checking `features` first.
 
 ```json
 {
@@ -471,6 +489,7 @@ Any other value of `range`, `interval` or `include`, or a `nodeId` that is not a
 | `airtimeTxSecs`, `airtimeRxSecs` | Seconds of radio time spent sending and receiving. Increase within the bucket, covering `counterSpanSecs`. |
 | `packetsReceived`, `packetsSent`, `receiveErrors` | Packet counts. Increase within the bucket, covering `counterSpanSecs`. |
 | `counterSpanSecs` | Seconds of elapsed time that the five counter increases in this point cover. Left out when zero. See below. |
+| `sensors` | The repeater's sensor channels, averaged over the bucket. Left out when no reading in the bucket carried one. See [Sensor channels](#sensor-channels). |
 
 Every field after `readings` is left out when no reading in the bucket carried it. Repeaters do not all report every field.
 
@@ -494,6 +513,37 @@ Counters only arrive on status readings, which are hours apart (6 hours by defau
 One case cannot be detected. A corrupt reading that is lower than the truth but passes the rate check can make the following pair read high.
 
 A reading is trusted when, at the moment it was stored, its observer was assigned to that repeater and Beacon had itself heard the repeater directly through that observer. The decision is made once, when the reading is stored, and does not change later, so a chart does not shift when assignments change. Readings stored before this was recorded were judged against the assignments as they stood when the server was upgraded. Only trusted readings are in `points` by default, so an observer that merely claims a repeater cannot put numbers on its chart. `include=untrusted` adds the rest and `untrustedReadings` tells a client how many it left out.
+
+#### Sensor channels
+
+A repeater with extra sensors sends them in its telemetry reply, one channel per sensor. `sensors`
+lists the channels a bucket saw, lowest first:
+
+```json
+"sensors": [
+  { "channel": 2, "temperatureC": 21.4, "humidityPct": 45.5, "pressureHpa": 1013.2, "iaq": 50, "iaqAccuracy": 3 },
+  { "channel": 3, "voltageV": 8.7, "currentA": 0.122, "powerW": 1.061 }
+]
+```
+
+| Field | Meaning |
+|---|---|
+| `channel` | 1 is the repeater's own board. Added sensors take 2 and up, in the order the firmware found them. The firmware sends no sensor names, so a client labels a channel by its number and by what it carries. |
+| `temperatureC` | Degrees C, one decimal. The board's own temperature stays in the point's `temperatureC` and is not repeated on channel 1. |
+| `humidityPct` | Relative humidity, 0 to 100, one decimal. |
+| `pressureHpa` | Barometric pressure in hPa, one decimal. |
+| `gasOhms` | A gas sensor's raw resistance in ohms. |
+| `iaq`, `iaqAccuracy` | An air quality index, 0 to 500, sent instead of `gasOhms` by firmware that computes one, and its accuracy 0 to 3 (3 is calibrated). In a bucket the accuracy is the lowest seen. A channel has `gasOhms` or `iaq`, never both. |
+| `voltageV`, `currentA` | A power monitor's bus voltage (two decimals) and current (three decimals). A reverse current is negative. |
+| `powerW` | Watts, three decimals. Voltage times current of each reading when the channel carried both, since the firmware's own figure is whole watts. |
+| `distanceM`, `percent`, `luminosityLux` | A range finder's distance in metres, a moisture sensor's percentage and a light sensor's lux. |
+
+Every field but `channel` is left out when the channel did not carry it. Averages are per channel
+and per field, over the readings that carried the field. Sensor channels are decoded when a reading
+is stored, so readings stored before a server had this carry none; nothing is filled in afterwards.
+
+A reply can also hold the repeater's position and an altitude. Beacon never decodes either, and no
+route returns the raw reply, so neither can be read from the API.
 
 #### Latest node telemetry
 
@@ -531,7 +581,7 @@ The answer has one item for each node that has a trusted reading in the last 7 d
 GET /api/v1/nodes/{nodeId}/polling
 ```
 
-Who polls this node right now. A `400` for a `nodeId` that is not a UUID and a `404` for an unknown node. With polling off it still checks the node (an unknown node is a `404`) and then answers `{"polled":false,"latestReadingAt":null,"poller":null,"standbys":[]}`, the same as for a node nobody polls.
+Who polls this node right now. A `400` for a `nodeId` that is not a UUID and a `404` for an unknown node. With polling off it still checks the node (an unknown node is a `404`) and then answers `{"polled":false,"latestReadingAt":null,"poller":null,"standbys":[],"foreign":[]}`, the same as for a node nobody polls.
 
 ```json
 {
@@ -540,7 +590,7 @@ Who polls this node right now. A `400` for a `nodeId` that is not a UUID and a `
   "poller": { "observerId": "8f0c6a52-0d56-4a47-9c36-3e8f1c2f4b11", "name": "HOWL V4.2" },
   "standbys": [ { "observerId": "5b1d0f1e-7c3a-4d0e-8a56-9f2b6c1d7a20", "name": "Ridge West", "rank": 1 } ],
   "foreign": [ { "observerId": "0c9e2f6b-1d34-4b7e-9a11-6f3d2c8b5e40", "name": "Lakeside", "pollHost": "other.example.org",
-                 "signed": true, "claimed": true, "latestReadingAt": 1794702000000 } ]
+                 "signed": true, "claimed": true, "local": false, "latestReadingAt": 1794702000000 } ]
 }
 ```
 
@@ -550,7 +600,18 @@ Who polls this node right now. A `400` for a `nodeId` that is not a UUID and a `
 | `latestReadingAt` | Time of the newest trusted reading, epoch ms. `null` when there is none, even if untrusted readings exist. |
 | `poller` | The observer ranked first: `observerId` and `name`. `null` when nobody is assigned. |
 | `standbys` | The other assigned observers, in rank order, each with `observerId`, `name` and `rank` (1, 2, ...). An empty array when there are none. The poller has no `rank` field. |
-| `foreign` | [Foreign observers](#foreign-observers) that check the node: a live foreign claim names it, or one delivered a reading of it in the last 24 hours. Each has `observerId`, `name`, `pollHost` (the server it says it follows, or `null`), `signed` (its claim's signature checked out), `claimed` (`false` for one that only sends readings) and `latestReadingAt` (its newest reading of the node, epoch ms or `null`). By name. They are never the poller or a standby. An empty array when there are none, which is always the case with `polling.foreign_claims: off`. From 2.3.1. |
+| `foreign` | [Foreign observers](#foreign-observers) that check the node: a live foreign claim names it, or one delivered a reading of it in the last 24 hours. Ordered by name. They are never the poller or a standby. An empty array when there are none, which is always the case with `polling.foreign_claims: off`. From 2.3.1. |
+
+Each `foreign` entry:
+
+| Field | Notes |
+|---|---|
+| `observerId`, `name` | The observer. |
+| `pollHost` | The server it says it follows, or `null`. |
+| `signed` | `true` when its claim's signature checked out. |
+| `claimed` | `true` when it has a live claim that names this node; `false` when its claim is stale, names other repeaters only, or it has none. |
+| `local` | `true` when it has no stored claim at all and only sends readings, as the firmware's local mode does. From 2.3.4; treat a missing value as unknown. |
+| `latestReadingAt` | Its newest reading of the node, epoch ms or `null`. |
 
 `name` is the observer's display name, or the first 8 hex characters of its public key when it has none.
 
@@ -560,7 +621,7 @@ Who polls this node right now. A `400` for a `nodeId` that is not a UUID and a `
 GET /api/v1/nodes/{nodeId}/poller
 ```
 
-The other side of [Node polling](#node-polling): what an observer that polls says it holds, read from its last stored [claim](#claim-message). A `400` for a `nodeId` that is not a UUID and a `404` for an unknown node. A node with no stored claim answers `{"claim":null,"readings24h":0,"targets":[]}`. With polling off the route still checks the node (an unknown node is a `404`) and then gives that same answer. Not cached.
+The other side of [Node polling](#node-polling): what an observer that polls says it holds, read from its last stored [claim](#claim-message). A `400` for a `nodeId` that is not a UUID and a `404` for an unknown node. A node with no stored claim and no readings answers `{"claim":null,"readings24h":0,"foreignReadings24h":0,"targets":[]}`. With polling off the route still checks the node (an unknown node is a `404`) and then gives that same answer. Not cached.
 
 ```json
 {
@@ -712,7 +773,7 @@ Before, it came from the last status message and was missing when the last row h
 walk by `cursor` skipped most observers. Paging by `cursor` alone can still skip observers that
 share a millisecond (presence updates often stamp many at once); `pageCursor` reaches all of them.
 
-The telemetry response is an array ordered by time. `interval=1h` returns the stored snapshots as they
+The `points` of the telemetry response are ordered by time. `interval=1h` returns the stored snapshots as they
 are: one per `telemetry.resolution` window (15 minutes by default), plus one stored at once when the
 observer reboots, so points are not evenly spaced. `6h` and `24h` return buckets. `airtimeTxSecs` and
 `airtimeRxSecs` are seconds of radio time as reported by the observer: cumulative since boot on
@@ -760,9 +821,9 @@ hours behind and `[rolledUntil, rawFrom)` is unknown, not quiet; show it as a ga
 assumes; it is `null` when those parameters are unknown, in which case `airtimeMs` is `null` on every
 bucket too (airtime cannot be costed without them). `snrAvg`, `snrMin` and `rssiAvg` are `null` for
 buckets whose observations carried no usable signal readings. The `payloadTypes` counts cover the same
-window and their total matches the sum of `observations` across `points`. On sub-hour intervals only,
-observations with an undetermined payload type are counted in `observations` but omitted from the
-breakdown; none exist within the retention window in practice.
+window and their total matches the sum of `observations` across `points`. Observations with an
+undetermined payload type are counted under `payloadType` `-1`; none exist within the retention
+window in practice.
 
 `airtimeMs` sums only the observations that could be costed. The migration that introduced airtime
 backfills the trailing 7 days, so for the first 30 days after deploy buckets older than 7 days may be
@@ -818,7 +879,7 @@ packets and the last complete hour:
 | `GET /messages` | Page of messages across channels, newest first. |
 | `GET /messages/backfill?afterId=<id>` | Messages after that ID, oldest first, plain array. Default limit 100. |
 
-`/channels` params: `hash` (channel byte hex), `iata`/`iatas`, `keyKnown` (`true` for channels Beacon can decrypt, `false` for hash-only), `cursor`, `pageCursor`, `limit` (default 50). An IATA filter lists channels MeshMapper lists there, configured channels scoped to a region containing it, and Beacon-wide configured channels. The page adds `nextPageCursor`, an opaque string that keeps timestamp ties and precision; prefer it over the numeric `cursor` (the two can't be combined). A channel's `messageCount` is a lifetime total; packet retention does not reduce it.
+`/channels` params: `hash` (channel byte hex), `iata`/`iatas`, `keyKnown` (`true` for channels Beacon can decrypt, `false` for hash-only), `cursor`, `pageCursor`, `limit` (default 50). An IATA filter lists channels MeshMapper lists there, configured channels scoped to a region containing it, and Beacon-wide configured channels. The page adds `nextPageCursor`, an opaque string that keeps timestamp ties and precision; prefer it over the numeric `cursor` (it can't be combined with a positive `cursor`). A channel's `messageCount` is a lifetime total; packet retention does not reduce it.
 
 Message lists take `since`, the location filters, `scope`, `cursor` (message ID) and `limit` (default 50). `/messages` also takes `channelID` or `channelHash`. A message:
 
@@ -863,9 +924,9 @@ Known routes are fully resolved multi-hop paths distilled from packet history.
 | Endpoint | Notes |
 |---|---|
 | `GET /routes` | Plain array, newest `lastSeen` first. Params: `iatas` (comma list, at most 100), `iata`, `hopCount`, `cursor` (last item's `lastSeen`, epoch ms), `cursorId` (last item's `id`), `limit` (default 50, larger values clamp to 200). A `hopCount` or `cursor` that is not a number is a `400`. With neither `iatas` nor `iata`, every IATA. |
-| `GET /routes/search?from=&to=[&iatas=]` | Routes within one IATA between two node hash prefixes. `from`, `to` required (hex, 1–4 bytes; widths may differ). `iatas` optional: comma list, at most 100, omitted = every IATA; the single `iata` is still accepted. At most 500 results, shortest first. `hops` is trimmed to source…destination and `hopCount` = `hops.length`. |
+| `GET /routes/search?from=&to=[&iatas=]` | Routes within one IATA between two node hash prefixes. `from`, `to` required (hex, 1–4 bytes; widths may differ). `iatas` optional: comma list, at most 100, omitted = every IATA; the single `iata` is still accepted. At most 500 results, ordered by the hop count of the whole stored route, shortest first, then newest `lastSeen`. `hops` is trimmed to source…destination and `hopCount` = `hops.length`, so the returned `hopCount` values are not always ascending. |
 | `GET /routes/cross?fromHash=&toHash=[&iatas=]` | Routes that cross from one IATA into another. `fromHash`, `toHash` required. `iatas` optional: 2–100 codes, omitted = every IATA. The legacy `fromIata`+`toIata` pair is still accepted, but not together with `iatas`. At most 500 results, sorted by `totalHops`, then `crossHop.lastSeen` newest first. |
-| `GET /routes/{iata}/{pathKey}/observations` | Retained reports that match a saved route exactly. `pathKey` comes from a route response. Window: `range` (default `24h`, max `720h`) or `since`+`until` (max 30 days); `pageCursor` for the next page; `limit` default 50. The cursor keeps the hash size and path bytes the first page matched, so later pages follow the same path even if the route's stored prefixes change. A lookup past the statement limit answers `503` + `Retry-After` ([Cost guards](#cost-guards)). |
+| `GET /routes/{iata}/{pathKey}/observations` | Retained reports that match a saved route exactly. `pathKey` comes from a route response. Window: `range` (default `24h`, max `720h`) or `since`+`until` (max 30 days); `pageCursor` for the next page; `limit` default 50. The cursor keeps the hash size and path bytes the first page matched, so later pages follow the same path even if the route's stored prefixes change. `404` when the IATA and `pathKey` name no saved route; `400` for a bad window, limit or cursor. A lookup past the statement limit answers `503` + `Retry-After` ([Cost guards](#cost-guards)). |
 
 To page `/routes`, send the last item's `lastSeen` as `cursor` and its `id` as `cursorId`. Routes share a millisecond often (one batch of upserts), and `cursorId` returns the ones that didn't fit on the previous page. `cursor` alone still works but can skip those ties. `cursorId` must be a positive integer and requires `cursor`; otherwise `400`.
 
@@ -1048,8 +1109,8 @@ Public, no key. Counts against the normal rate limit and is sent with `Cache-Con
 
 ```json
 {
-  "minAppVersion": "2.3.0", "minWebVersion": "2.3.0", "serverVersion": "2.3.0",
-  "features": { "polling": true, "accounts": "off", "registration": false, "telemetryRequests": false, "alerts": false, "alertChannels": { "email": false, "push": false }, "atlasTelemetry": true, "atlasPoller": true, "atlas7d": true, "mapTelemetry": true, "appDeviceLabel": true },
+  "minAppVersion": "2.3.4", "minWebVersion": "2.3.4", "serverVersion": "2.3.4",
+  "features": { "polling": true, "accounts": "off", "registration": false, "telemetryRequests": false, "alerts": false, "alertChannels": { "email": false, "push": false }, "atlasTelemetry": true, "sensors": true, "atlasPoller": true, "atlas7d": true, "mapTelemetry": true, "appDeviceLabel": true },
   "display": { "temperatureUnit": "c", "distanceUnit": "metric" },
   "limits": { "atlas": 20 }
 }
@@ -1057,7 +1118,7 @@ Public, no key. Counts against the normal rate limit and is sent with `Cache-Con
 
 `minAppVersion` and `minWebVersion` are the oldest BEACON Mobile and Beacon Web releases allowed
 to use this server, as strict `X.Y.Z` strings. Each is the higher of the server's built-in floor
-(`2.3.0` for both since server 2.3.0) and the operator's `mobile.min_app_version` /
+(`2.3.4` for both since server 2.3.4) and the operator's `mobile.min_app_version` /
 `web.min_web_version`. Older servers can send `null` for no requirement, so keep handling it. With
 `websocket.require_origin` on, `minAppVersion` is at least `2.1.1`, the first release that sends a
 [WebSocket ticket](#websocket-ticket); the built-in floor is already above that. `serverVersion` is the server's API version (`X.Y.Z`, no `v`), the same value
@@ -1077,6 +1138,7 @@ Swagger shows. Servers older than this endpoint return `404`. See
 | `alertChannels` | `{"email": bool, "push": bool}`: the channels this server sends alerts by. Always present. |
 | `push` | `{"server": "https://push.meshcorebeacon.ca", "pushId": "inst_…"}`: the push server the app gets a device handle from, and this server's Push ID there. Present only while `alertChannels.push` is true. See [Push delivery](#push-delivery). |
 | `atlasTelemetry` | True when the server accepts the `telemetry` Atlas view and `telemetryTiles` on node pins, and the `72h` [node telemetry](#node-telemetry) range. Always true on servers that have it. |
+| `sensors` | True when [node telemetry](#node-telemetry) points carry `sensors` and `telemetryTiles` takes the sensor tiles `humidity`, `pressure`, `gas`, `power`, `current` and `sensorVoltage`. Always true on servers that have it. A client sends those tile ids only when it is true; an older server answers them with `422`. |
 | `atlasPoller` | True when the server accepts the `poller` Atlas view on node pins. Always true on servers that have it. |
 | `atlas7d` | True when the server accepts the `7d` range on [`/me/atlas`](#atlas-sync). Always true on servers that have it. |
 | `mapTelemetry` | True when the server has [latest node telemetry](#latest-node-telemetry). Always true on servers that have it. It stays true when polling is off. A client shows its map telemetry toggle only when both `mapTelemetry` and `polling` are true. |
@@ -1097,7 +1159,7 @@ Swagger shows. Servers older than this endpoint return `404`. See
 
 The API itself stays in Celsius and metric whatever `display` says. Alert temperature limits are still stored and sent as tenths of a degree C. Clients convert for display.
 
-A client must treat a missing `features`, as sent by an older server, as all off, a missing `registration` as `false`, and a missing `portalUrl` or `push` as none, a missing `alertChannels` as both off, a missing `atlasTelemetry` as `false`, a missing `atlasPoller` as `false` (keep a `poller` view local and do not send it), a missing `atlas7d` as `false` (do not offer `7d` or send it; a saved `7d` Atlas shows and sends `3d`), a missing `mapTelemetry` as `false` (hide the toggle), a missing `appDeviceLabel` as `false`, a missing `display` as `c` and `metric`, and a missing `limits.atlas` as 12, the cap before it was configurable. A client that does not know an `accounts` value other than `"off"` and `"local"` should treat it as `"off"`.
+A client must treat a missing `features`, as sent by an older server, as all off, a missing `registration` as `false`, and a missing `portalUrl` or `push` as none, a missing `alertChannels` as both off, a missing `atlasTelemetry` as `false`, a missing `sensors` as `false` (ignore `sensors` on points and do not send the sensor tile ids), a missing `atlasPoller` as `false` (keep a `poller` view local and do not send it), a missing `atlas7d` as `false` (do not offer `7d` or send it; a saved `7d` Atlas shows and sends `3d`), a missing `mapTelemetry` as `false` (hide the toggle), a missing `appDeviceLabel` as `false`, a missing `display` as `c` and `metric`, and a missing `limits.atlas` as 12, the cap before it was configurable. A client that does not know an `accounts` value other than `"off"` and `"local"` should treat it as `"off"`.
 
 Beacon Web calls `/info` on load and again when the tab regains focus (at most once a minute). When
 its own version is lower than `minWebVersion` it shows a full-screen "reload" screen instead of the
@@ -1128,10 +1190,10 @@ All under `/api/v1/admin/`, bearer key required (see [Auth](#auth)).
 
 | Endpoint | Notes |
 |---|---|
-| `GET /admin/config` | Running CORS settings with defaults applied, `auth.configured`, `ingest.broker_count` (configured broker workers, not connection status), `mobile.min_app_version` and `web.min_web_version` (read-only effective floors, at least the built-in `2.3.0`), and `guards` (below). No credentials, broker addresses, channel material or database connection settings. |
+| `GET /admin/config` | Running CORS settings with defaults applied, `auth.configured`, `ingest.broker_count` (configured broker workers, not connection status), `mobile.min_app_version` and `web.min_web_version` (read-only effective floors, at least the built-in `2.3.4`), and `guards` (below). No credentials, broker addresses, channel material or database connection settings. |
 | `PUT /admin/config` | Replaces `cors.allowed_origins`, `guards.enforce` or both until the next restart. JSON body up to 16 KiB. |
 | `GET /admin/db/statements` | `pg_stat_statements` for this database, summed by statement name. `503` when the extension is missing or not preloaded. |
-| `GET /admin/db/planguard` | The last report of the daily plan check. `?fresh=true` runs it now, at most one run per 5 minutes. `404` while `planguard.daily_check` is off or before the first run; `500` when no run has succeeded. Details below. |
+| `GET /admin/db/planguard` | The last report of the daily plan check. `?fresh=true` runs it now, at most one run per 5 minutes. `404` while `planguard.daily_check` is off or before the first successful run; with `fresh`, `500` when no run has succeeded. Details below. |
 | `GET /admin/users`, `PUT /admin/users/{id}`, `DELETE /admin/users/{id}` | Manage [user accounts](#operator-user-routes). `503` while accounts are off or the server is read-only. |
 | `GET /admin/accounts`, `POST /admin/accounts` | List or create operator account records (name only; not logins). |
 | `GET /admin/accounts/{id}`, `DELETE /admin/accounts/{id}` | Fetch or deactivate one. |
@@ -1155,7 +1217,7 @@ may see the old settings.
 `guards` in the config reports the [cost guards](#cost-guards):
 
 ```json
-{ "enforce": ["other", "routes"], "observe_only": false, "budget": "shadow", "api_plan_layout": "custom_all" }
+{ "enforce": ["routes", "other"], "observe_only": false, "budget": "shadow", "api_plan_layout": "custom_all" }
 ```
 
 `enforce` lists the families that refuse; every other family only counts. `observe_only` is true
@@ -1339,7 +1401,7 @@ Notes:
   `DELETE /me/sessions/{id}` with an id that is not the user's changes nothing; a bad id is
   `422 invalid_input`; ending the current session also clears the cookie.
 - **App sign-in.** The user must be signed in on the web. `/auth/app/code` takes the base64url
-  SHA-256 of a random verifier as `codeChallenge` (S256 only), a `state` of at most 256 characters
+  SHA-256 of a random verifier as `codeChallenge` (S256 only), a `state` of at most 256 bytes
   and a `deviceLabel`, and returns a one-time `code` and `redirectUri`, always `meshcorebeacon://auth`.
   The app sends `code` and `codeVerifier` to `/auth/app/token`, and its own `deviceLabel` (such as
   `Beacon app on iOS`) when `/info` has `features.appDeviceLabel`. That label names the session; when it
@@ -1395,7 +1457,7 @@ Error codes the account routes use:
 Bearer admin key, see [Auth](#auth). `503` while accounts are off or the server is read-only.
 
 - `GET /admin/users?search=&cursor=&limit=` lists users newest first. `limit` is 1 to 200, default 50;
-  `search` is part of a username or email, at most 100 characters. Returns `{items, nextCursor}`;
+  `search` is part of a username or email, at most 100 bytes. Returns `{items, nextCursor}`;
   `nextCursor` is missing on the last page. Each item is a user plus `disabled` and `lastLoginAt`
   (epoch ms or `null`). `400` for a `search` that is too long, a `limit` out of range or a bad
   `cursor`.
@@ -1434,7 +1496,8 @@ client reads `168h` in hourly buckets: `/nodes/{id}/activity?range=168h`, and
 `observerPublicKey`. `observerId` is the observer record with that key, or `null`. `tiles` (exactly
 four distinct metric ids, see [Atlas](atlas.md#choosing-the-observer-tiles)) and `view` (`heard`, `observer`, `telemetry` or `poller`, node pins only) are left out when not set.
 `telemetryTiles` (node pins only) is exactly four distinct ids from `battery`, `noise`, `uptime`,
-`airtime`, `temperature`, `packets`, `signal` and `errors`; it holds the Telemetry view's tiles,
+`airtime`, `temperature`, `packets`, `signal`, `errors` and, where `features.sensors` is true, the
+sensor tiles `humidity`, `pressure`, `gas`, `power`, `current` and `sensorVoltage`; it holds the Telemetry view's tiles,
 apart from `tiles`, which stay the Observer view's. It is left out when the default applies. A client
 ignores a `view` or field it does not know. An observer pin whose key now has a node
 record comes back as a node pin.
@@ -1462,8 +1525,8 @@ Removing a radio from the Atlas deletes its alert rules in the same transaction.
 
 A user asks for a repeater or room server to be polled. See [Requested telemetry](telemetry-requests.md).
 With requests off (`features.telemetryRequests` is false) every route here answers
-`404 requests_disabled`. All need a session, are cookie writes that pass the forgery check, and
-answer `503 read_only` on a read-only server.
+`404 requests_disabled`. All need a session. The writes (`POST`, `PATCH`, `DELETE`) pass the
+forgery check and answer `503 read_only` on a read-only server.
 
 ```
 GET /api/v1/me/telemetry-requests
@@ -1564,7 +1627,7 @@ DELETE /api/v1/me/telemetry-requests/{id}
 |---|---|---|
 | 404 | `requests_disabled` | Requests are off. |
 | 409 | `foreign_poller` | A foreign observer already checks the repeater and `acknowledgeForeign` was not sent. From 2.3.1. |
-| 404 | `not_found` | Unknown node, or an unknown or foreign request id. |
+| 404 | `not_found` | Unknown node, or a request id that is unknown or another user's. |
 | 409 | `already_requested` | The user already has a request for this repeater (wins over the limit). |
 | 409 | `request_limit` | The user holds `limit` requests. |
 | 409 | `no_password_blocked` | The repeater gives admin to a blank login, so a request needs a guest password. Also when removing the password on such a repeater. |
@@ -1588,7 +1651,7 @@ GET /api/v1/me/alerts
     "push": { "available": true, "enabled": true, "hasDevice": true } },
   "targets": [
     { "id": "uuid or null", "kind": "node", "publicKey": "<64 hex>", "name": "Hilltop", "polled": true,
-      "available": ["gone_quiet", "back_online", "clock", "battery_low"],
+      "available": ["gone_quiet", "back_online", "telemetry_stopped", "clock", "battery_low"],
       "unavailable": { "temperature": "This repeater does not report a temperature." },
       "unavailableCodes": { "temperature": "no_data" },
       "rules": [
@@ -1599,11 +1662,11 @@ GET /api/v1/me/alerts
 One target per Atlas pin, in Atlas order. `id` is the node's or observer's id as used by
 `/nodes/{id}` and `/observers/{id}`, or `null` when the radio no longer exists. `polled` is true while
 the radio has a current source of telemetry: for a repeater, an observer holds it as a polling
-assignment now; for an observer, it sent status telemetry in the last 24 hours. Old readings do not
+assignment now or its newest trusted reading is under 36 hours old (a poller this server does not
+assign); for an observer, it sent status telemetry in the last 24 hours. Older readings do not
 count, so a target that was polled can read `polled: false`, its telemetry kinds then move to
 `unavailable` with `not_polled` (repeater) or `observer_no_data` (observer), and its telemetry rules
-read `inactive`. It is what offers the telemetry kinds and, for a repeater, the 3 and 6 hour
-`gone_quiet` thresholds. `available` is always an array and `unavailable` always an object of kind to
+read `inactive`. It is what offers the telemetry kinds. `available` is always an array and `unavailable` always an object of kind to
 English reason. `unavailableCodes` is always an object with the same keys, kind to a stable code a
 client can translate; fall back to the sentence for a code it does not know.
 
@@ -1627,7 +1690,7 @@ Reason codes (`unavailableCodes`, and `reasonCode` in the `kind_unavailable` err
 |---|---|
 | `observer_no_data` | An observer does not report this value. |
 | `repeaters_only` | Only repeaters report this value; the radio is not one. |
-| `not_polled` | No observer holds this repeater as a polling assignment now; request telemetry for it first. |
+| `not_polled` | No telemetry is arriving for this repeater: no observer holds it as a polling assignment and it has no trusted reading from the last 36 hours. Request telemetry for it first. |
 | `no_data` | A polled repeater does not report this value. |
 | `observer_no_clock` | Observers have no clock drift value. |
 | `clock_repeaters_only` | Only repeaters and room servers report a clock. |
@@ -1638,8 +1701,9 @@ Kinds, thresholds and ranges (`threshold` is null where none is taken):
 
 | `kind` | Unit | Accepted |
 |---|---|---|
-| `gone_quiet` | hours | 12, 24, 48; also 3 and 6 for observers and polled repeaters |
+| `gone_quiet` | hours | 3, 6, 12, 24, 48 |
 | `back_online` | none | null. Needs an enabled `gone_quiet` rule on the radio. |
+| `telemetry_stopped` | hours | 3, 6, 12, 24, 48 (repeaters and room servers with telemetry). Hours since the newest trusted reading, or since the rule was set if that is later. |
 | `clock` | seconds | 300, 3600, 86400 |
 | `battery_low` | millivolts | 2500 to 5000 |
 | `battery_falling` | millivolts per day | 100, 200, 300 |
@@ -1704,14 +1768,14 @@ a key.
 | 422 | `invalid_threshold` | The threshold is out of range or the wrong shape for the kind. Also an unknown `kind` or `target.kind`. |
 | 422 | `invalid_input` | A bad key or rule id; a bad platform, push token or payload key; or a channels body with neither field. |
 | 404 | `push_disabled` | `POST /me/devices` on a server that does not send push. |
-| 404 | `not_found` | Unknown or foreign rule id. |
+| 404 | `not_found` | A rule id that is unknown or another user's. |
 | 403 | `app_session_required` | A device route called with a cookie session. |
 
 #### Push delivery
 
 Every Beacon server sends push through the MeshCore Beacon push server, `features.push.server`
 (the official one is `https://push.meshcorebeacon.ca`). Its API is documented in the
-[beacon-push README](https://github.com/MeshCore-Beacon/beacon-push/blob/dev/README.md). The app:
+[beacon-push README](https://github.com/MeshCore-Beacon/beacon-push/blob/main/README.md). The app:
 
 1. Reads `features.push` from `/info`. Without it the server does not send push.
 2. Gets its device token (APNs on iOS, FCM on Android), then `POST <push.server>/v1/handles`
@@ -1751,7 +1815,7 @@ with associated data `"beacon-push/v1:" + pushId`. It opens to the notice, not t
 |---|---|
 | `kind` | An alert kind from the table above, or `request_attention`. Ignore a notice of a kind you do not know. |
 | `name` | The radio's name, already cleaned and cut to 40 characters (see [Names in alerts](alerts.md#names-in-alerts)). Cap it again before showing it. |
-| `value` | The figure the sentence gives, in the kind's unit: hours for `gone_quiet`, millivolts for the battery kinds, tenths of a degree C for `temperature`, dBm for `noise_high`, seconds for `clock`, minutes for `observer_offline`. Always `null` for `back_online`, `rebooted` and `request_attention`, which give no figure. |
+| `value` | The figure the sentence gives, in the kind's unit: hours for `gone_quiet` and `telemetry_stopped`, millivolts for the battery kinds, tenths of a degree C for `temperature`, dBm for `noise_high`, seconds for `clock`, minutes for `observer_offline`. Always `null` for `back_online`, `rebooted` and `request_attention`, which give no figure. |
 | `detail` | For `request_attention`: `login_failed`, `admin_stopped` or `disabled`. Otherwise empty. |
 | `targetKind`, `publicKey`, `id` | The radio, to open it on tap: by `id` when present, else by key. |
 | `tempUnit` | `c` or `f`, the instance's display unit for temperatures. |
@@ -2029,7 +2093,8 @@ malformed reading (no `node_id`, an unknown `method`, a missing or unreadable `s
   160 bytes, and `battery_mv` and `temperature_c` when decoded). Any other value drops the message.
   Each `stats` key is present only if the repeater's reply was long enough to hold it.
 - A `battery_mv` of 0 means no voltage and is stored as none.
-- Beacon decodes the parts of `lpp` that parse and keeps the bytes.
+- Beacon decodes the parts of `lpp` that parse and keeps the bytes: the board's voltage and
+  temperature, and the [sensor channels](#sensor-channels). A position or altitude in it is skipped.
 - A reading is stored once per repeater, observer, `tag` and `method`. With no `tag`, `sampled_at`
   stands in for it. The same reading arriving twice is stored once.
 - Beacon keeps at most one new reading per observer, repeater and `method` every 5 minutes of
@@ -2127,13 +2192,13 @@ All client messages have a `type` and an optional `id`, which replies echo.
     "regionSlugs": ["eastern-canada"],
     "payloadTypes": [4, 5],
     "channelHashes": ["f3"],
-    "events": ["packetObservation", "observerStatus"]
+    "events": ["packetObservation", "nodeUpdate"]
   }
 }
 ```
 
 - `iatas`, plus the member IATAs of any `regionIds` (numeric IDs as strings) and `regionSlugs`. Unknown regions are skipped. If regions were given and they, together with `iatas`, yield no IATA, the subscription is still acknowledged with `subscribed` and receives no events.
-- `payloadTypes`: numeric payload types.
+- `payloadTypes`: numeric payload types. The filter applies to every event, not only `packetObservation`: a `nodeUpdate` counts as type 4 (advert), and `observerStatus` and `channelMessage` count as type 0. A subscription that wants those two with a `payloadTypes` list must include 0, or use a separate subscription without `payloadTypes`.
 - `channelHashes`: only filters `channelMessage` events.
 - `events`: any of `packetObservation`, `observerStatus`, `nodeUpdate`, `channelMessage`.
 
@@ -2279,7 +2344,7 @@ Connections with `includeRepeats` also get repeats, which have `packet.isRepeat:
 }
 ```
 
-`lat`/`lng` omitted means the advert had no position (keep the one you have); `null` means the advert cleared it. `iatas` holds only the IATA that heard this advert, so merge it into what you have. `isPoller` is `true` when the node has a stored polling claim, the server's own or a foreign one. `possiblyForeign` is only sent when `nodes.mark_foreign` is on, and is omitted for a repeater advert with no position (keep the value you have). `defaultScope` and `radio` are omitted when unknown.
+`lat`/`lng` omitted means the advert had no position (keep the one you have); `null` means the advert cleared it. `iatas` holds only the IATA that heard this advert, so merge it into what you have. `isPoller` means the same as on a [node summary](#nodes): a stored polling claim, the server's own or a foreign one, or a local poller. The event has no `isForeignPoller` or `isLocalPoller`; read those over REST. `possiblyForeign` is only sent when `nodes.mark_foreign` is on, and is omitted for a repeater advert with no position (keep the value you have). `defaultScope` and `radio` are omitted when unknown.
 
 **`channelMessage`**: a group text was decrypted into a new message. The `data` is the same shape as a REST message (see [Channels and messages](#channels-and-messages)) plus `channelId`, without `observationCount`.
 
@@ -2333,7 +2398,8 @@ connects without one, which works on any server that leaves `websocket.require_o
 **Minimum app version.** The app calls `GET /info` on launch, on return to foreground and when
 the user switches servers. When the app's own version is lower than `minAppVersion` (compared
 numerically, part by part), it blocks that server behind an "update required" screen until the
-app is updated. Other servers stay usable. `minAppVersion: null` means no requirement. A `404`
+app is updated. Other servers stay usable. A beta or development build, whose version is not a
+plain `X.Y.Z`, is never blocked. `minAppVersion: null` or a malformed value means no requirement. A `404`
 comes from a server that predates the endpoint and also means no requirement. Network errors,
 timeouts and other failures do not block: the app keeps using the server and checks again next
 time.

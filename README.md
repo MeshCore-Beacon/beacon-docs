@@ -2,11 +2,25 @@
 
 Beacon watches a MeshCore mesh from above. It listens to the MQTT brokers that observers publish
 into, decodes every LoRa packet it hears, stores it, and shows the network live: packets,
-channels, nodes, observers, routes, traces and stats, on a map and in lists.
+channels, nodes, observers, routes, traces and stats, on a map and in lists. The same server
+feeds the web app and BEACON Mobile, the iOS and Android app.
+
+A plain install does all of that with no sign-in. The rest is optional and off until you turn
+it on:
+
+- [Repeater polling](docs/repeater-polling.md): observers ask nearby repeaters for battery,
+  temperature, counters and sensor readings, and Beacon stores and charts them.
+- [User accounts](docs/accounts.md): sign-in for the web app and the mobile app, with an
+  [Atlas](docs/atlas.md) watchlist that follows the account.
+- [Requested telemetry](docs/telemetry-requests.md): signed-in users ask for a repeater to be
+  polled.
+- [Alerts](docs/alerts.md): email and push notices when a radio on a user's Atlas goes quiet,
+  runs low on battery, reboots and more.
 
 This repo is where you deploy and operate it. The code lives in
-[beacon-server](https://github.com/MeshCore-Beacon/beacon-server) (the API and ingest) and
-[beacon-web](https://github.com/MeshCore-Beacon/beacon-web) (the frontend).
+[beacon-server](https://github.com/MeshCore-Beacon/beacon-server) (the API and ingest),
+[beacon-web](https://github.com/MeshCore-Beacon/beacon-web) (the web frontend) and
+[beacon-flutter-app](https://github.com/MeshCore-Beacon/beacon-flutter-app) (BEACON Mobile).
 
 > **Coming from 1.x?** 2.0.0 needs a fresh database and a few config changes. Read
 > [Upgrading](docs/upgrading.md) before you pull new images.
@@ -136,7 +150,7 @@ The `app` and `web` services pull public images from GitHub Container Registry
 `docker login` is needed.
 
 The compose files use `latest`, which follows stable releases. To decide for yourself when to
-upgrade, pin both images to the same release line (`:2.0`) or an exact release (`:2.0.0`); server
+upgrade, pin both images to the same release line (`:2.3`) or an exact release (`:2.3.4`); server
 and web share `major.minor`. Tags, versioning and the release process are in
 [Releases and versioning](docs/releases.md). A `403 Forbidden` on pull means the package has
 gone private; see [Troubleshooting](docs/troubleshooting.md#docker-compose-up-fails-with-403-forbidden-pulling-an-image).
@@ -154,7 +168,7 @@ gone private; see [Troubleshooting](docs/troubleshooting.md#docker-compose-up-fa
 - [Reverse proxy](docs/reverse-proxy.md): Caddy, nginx, Apache, rate limits, split origins, and an RSA certificate for observers.
 - [Securing a deployment](docs/security.md): the admin key, the listener, origins, bans.
 - [Day-to-day operations](docs/operations.md): health, logs, retention, backup and restore.
-- [Upgrading](docs/upgrading.md): 2.0.0 from 1.x, 2.1, 2.3.0 from 2.2.0, 2.3.1 from 2.3.0, and routine upgrades.
+- [Upgrading](docs/upgrading.md): 2.0.0 from 1.x, 2.1, each release from 2.3.0 to 2.3.4, and routine upgrades.
 - [Troubleshooting](docs/troubleshooting.md): symptom, cause, fix.
 - [Releases and versioning](docs/releases.md): image tags and how releases are cut.
 
@@ -162,12 +176,18 @@ gone private; see [Troubleshooting](docs/troubleshooting.md#docker-compose-up-fa
 
 - [High level design](docs/high-level-design.md): how it works, the schema, the ingest pipeline.
 - [API contract](docs/api-contract.md): REST, WebSocket, admin endpoints, errors.
+- [Observer directory](docs/observer-directory.md): the observer list endpoint with traffic counts for a time window.
 - [Atlas](docs/atlas.md): the watchlist of nodes and observers (per browser, or synced to an account), what its cards mean, and its export file.
 - [Backup and export](docs/backup-export.md) and [CPU profiling](docs/profiling.md).
 
+**BEACON Mobile**
+
+- [Support](docs/mobile/support.md) and [privacy policy](docs/mobile/privacy.md): the pages the
+  app stores link to.
+
 **Change it**
 
-- [Contributing](CONTRIBUTING.md): the workflow for all three repos and running the full stack
+- [Contributing](CONTRIBUTING.md): the workflow for every Beacon repo and running the full stack
   locally.
 - beacon-server: [historical stats](https://github.com/MeshCore-Beacon/beacon-server/blob/main/docs/historical-stats.md),
   how the hourly rollups work.
@@ -175,17 +195,20 @@ gone private; see [Troubleshooting](docs/troubleshooting.md#docker-compose-up-fa
   adding a language.
 
 Deployment folders are `docker-deployment-type1/` and `docker-deployment-type2/`; templates
-and proxy configs (`.env`, `config.yaml`, Caddy, nginx, Apache, fail2ban) are in `app_config/`;
-brand assets are in `logos/`.
+and proxy configs (`.env`, `config.yaml`, Caddy, nginx, Apache, [fail2ban](app_config/fail2ban/README.md))
+are in `app_config/`; brand assets are in `logos/`. `deploy/push/` holds the files for the project's
+own [push server](deploy/push/README.md); a Beacon server does not need them.
 
 ## Source repositories
 
 - **beacon-server** (API and ingest): [github.com/MeshCore-Beacon/beacon-server](https://github.com/MeshCore-Beacon/beacon-server), image `ghcr.io/meshcore-beacon/beacon-server`
 - **beacon-web** (frontend): [github.com/MeshCore-Beacon/beacon-web](https://github.com/MeshCore-Beacon/beacon-web), image `ghcr.io/meshcore-beacon/beacon-web`
+- **beacon-flutter-app** (BEACON Mobile, iOS and Android): [github.com/MeshCore-Beacon/beacon-flutter-app](https://github.com/MeshCore-Beacon/beacon-flutter-app)
+- **beacon-push** (the push server that forwards alerts to the app): [github.com/MeshCore-Beacon/beacon-push](https://github.com/MeshCore-Beacon/beacon-push)
 
 ## Maintainers: publishing images
 
-Container images are published automatically by each repo's `docker-publish.yml` workflow on
+The server and web images are published automatically by each repo's `docker-publish.yml` workflow on
 pushes to `main` and `dev` and on `v*` tags. GHCR packages are private by default, which makes
 anonymous `docker pull` fail with `403 Forbidden`. To make a package publicly pullable, once per
 package:

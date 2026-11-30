@@ -34,7 +34,9 @@ accounts:
 
 The server also needs to know its public address, for the links it mails. It builds it from the
 environment: `https://` plus `WEB_DOMAIN`, or plus `DOMAIN` when `WEB_DOMAIN` is not set.
-The Docker stacks already set `DOMAIN` in `.env`. Outside them, set it yourself.
+The Docker stacks already set `DOMAIN` in `.env`. Outside them, set it yourself. Without it
+startup stops. The old `accounts.public_url` key is no longer read: startup logs a warning and you
+can delete it.
 
 Put the SMTP password in the environment, never in the file:
 

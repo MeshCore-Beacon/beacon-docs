@@ -16,9 +16,10 @@ Exactly three regular files:
 - `config.yaml`: the saved file byte-for-byte, read just before the snapshot. Avoid config
   edits during an export.
 
-**It is sensitive and unencrypted** (keys, message data, user accounts and push device keys); keep it private. It is not a full
-recovery package: `.env` and environment variables, `borderFile` and TLS files, runtime-only
-changes, PostgreSQL roles and cluster settings, Redis and deployment files are not included.
+**It is sensitive and unencrypted** (keys, message data, user accounts and push device keys);
+keep it private. It is not a full recovery package: `.env` and environment variables,
+`borderFile` and TLS files, runtime-only changes, PostgreSQL roles and cluster settings, Redis
+and deployment files are not included.
 
 ## Requirements and limits
 
@@ -27,13 +28,14 @@ changes, PostgreSQL roles and cluster settings, Redis and deployment files are n
   MeshMapper key because the YAML is included verbatim. Environment secrets remain excluded;
   preserve them separately for recovery. See [MeshMapper API key](configuration.md#meshmapper-api-key).
 - `pg_dump` must be in the **same runtime** as the exporter (the CLI's environment, or the
-  server's PATH for the download), with a major version at least as new as the database's. A client on
-  the Docker host or in another container doesn't count.
+  server's PATH for the download), with a major version at least as new as the database's. A
+  client on the Docker host or in another container doesn't count.
 - The published Docker image ships the PostgreSQL 16 client on an Alpine 3.24 base. For a
   PostgreSQL 17 or 18 database, build your own image from a beacon-server checkout, e.g.
   `docker build -f .build/Dockerfile --build-arg POSTGRES_CLIENT_MAJOR=17 -t beacon:pg17 .`,
   and point the stack's `image:` at that tag.
-- The temp directory (`TMPDIR`) needs about twice the SQL limit free. A small tmpfs won't do.
+- Staging needs about twice the SQL limit free. The download stages in the server's temp
+  directory (`TMPDIR`), where a small tmpfs won't do; the CLI stages next to its output file.
 - The output filesystem must support hard links (used to publish atomically). Existing
   destinations, symlinks included, are never replaced. Files are 0600 and staging dirs 0700;
   on Windows, restrict the directory ACLs yourself.

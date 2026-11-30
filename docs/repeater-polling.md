@@ -1,14 +1,29 @@
 # Repeater polling
 
-Some observers can ask nearby repeaters for their battery, uptime, noise floor and packet
-counters, and publish the answers. Beacon decides which observer asks which repeater, so two
-observers that both hear a repeater do not both spend airtime on it, and stores the readings.
-Polling is off by default.
+A repeater does not send its telemetry to Beacon. Its battery, uptime, noise floor, packet
+counters and sensor readings (temperature, humidity, pressure and so on) reach Beacon only when
+an observer polls it: the observer asks the repeater over the radio and publishes the answer to
+MQTT, where Beacon reads and stores it. Beacon never talks to a repeater itself. Polling is off
+by default.
 
-This page is for an operator who runs Beacon and for someone who owns an observer. Beacon only
-coordinates and stores. It does not talk to repeaters itself. Users can also ask for a repeater to be polled that no owner set up, see
-[Requested telemetry](telemetry-requests.md). See [Seeing the readings](#seeing-the-readings)
-for where the readings show up.
+An observer polls a repeater for one of three reasons:
+
+- **Its owner set the repeater as a target, and Beacon assigned it.** Beacon decides which
+  observer asks which repeater, so two observers that both hear a repeater do not both spend
+  airtime on it. This page describes that.
+- **A user requested it.** A signed-in user asks for a repeater no owner set up, and Beacon hands
+  it to an observer that accepts requests. See [Requested telemetry](telemetry-requests.md).
+- **On its own.** The observer runs in the firmware's local mode, or follows another server, and
+  its readings arrive on a broker Beacon reads. Beacon does not direct it. Set
+  `polling.foreign_claims: check` so Beacon tells such an observer from its own and keeps the
+  readings of one that sends no claim. See [Foreign observers](#foreign-observers).
+
+A repeater that no observer polls has no telemetry in Beacon: no charts, no Telemetry tab, no
+sensor tiles and no telemetry alerts. A repeater that is also an observer is the exception: it
+reports its own status over MQTT, so Beacon does not have it polled.
+
+This page is for an operator who runs Beacon and for someone who owns an observer. See
+[Seeing the readings](#seeing-the-readings) for where the readings show up.
 
 ## How it works
 
@@ -18,11 +33,12 @@ for where the readings show up.
    answer (`GET /api/guest-polling/owners`). Until it has a policy it neither polls nor reports.
 3. The observer publishes a claim to the MQTT broker, listing its targets and how its last
    polls went.
-4. Every minute Beacon ranks the observers that claimed each repeater. Observers that Beacon saw hear
-   the repeater's zero-hop adverts come first, by mean SNR and then by number of adverts. This is
-   advert evidence. It counts adverts from the last 7 days (`polling.evidence_window`). Observers without evidence come after, by the signal they claim.
-   One observer is the poller. The others are standbys. With `polling.authority: approved` only
-   observers you approved take part (see [Trust](#trust)).
+4. Every minute Beacon ranks the observers that claimed each repeater. Observers that Beacon saw
+   hear the repeater's zero-hop adverts come first, by mean SNR and then by number of adverts.
+   This is advert evidence. It counts adverts from the last 7 days (`polling.evidence_window`).
+   Observers without evidence come after, by the signal they claim. One observer is the poller.
+   The others are standbys. With `polling.authority: approved` only observers you approved take
+   part (see [Trust](#trust)).
 5. The observer reads its role from the owners answer. The poller asks the repeater when the
    newest reading is older than the poll window. A standby waits the window plus one grace period
    for each rank, so it only polls if the poller has not.
@@ -190,7 +206,7 @@ requests. To change how much polling happens, use these instead (see
 |---|---|
 | Each observer's latest claim and its target list | Used while the claim is under 65 minutes old. Removed 24 hours after it was received. |
 | Who polls and who stands by for each repeater | Rebuilt every minute. |
-| Readings: battery, temperature, the repeater's counters, raw sensor bytes and which observer sent them | `polling.reading_retention`, 31 days by default. |
+| Readings: battery, temperature, the repeater's counters, its decoded sensor channels (humidity, pressure, gas, power monitors), raw sensor bytes and which observer sent them | `polling.reading_retention`, 31 days by default. |
 | Operator flags per observer | Until you change them. |
 
 A reading is stored once per repeater, observer and sample. The same reading arriving twice, for
@@ -224,21 +240,26 @@ fails that check.
 ## Seeing the readings
 
 With polling enabled, a repeater's or room server's detail view in Beacon Web and in the mobile
-app shows charts of its readings. An Atlas card for a repeater that is polled, or that has
-readings from the last 30 days, gets a Telemetry tab with four tiles, see
-[Atlas](atlas.md#the-tab-a-card-opens-on). With polling off, none of them appear. Beacon stores
-and shows readings for room servers too, but the current polling firmware polls repeaters only.
+app shows charts of its readings, with one chart for each sensor channel the repeater sends. An
+Atlas card for a repeater that is polled, or that has readings from the last 30 days, gets a
+Telemetry tab with four tiles, see [Atlas](atlas.md#the-tab-a-card-opens-on). With polling off,
+none of them appear. Beacon stores and shows readings for room servers too, but the current
+polling firmware polls repeaters only.
 
 Only trusted readings are charted. A reading is trusted when its observer was assigned to the
 repeater and Beacon had itself heard the repeater directly through that observer when the reading
 was stored. A foreign observer is never assigned, so its reading is trusted on the advert evidence
 alone (and, with `authority: approved`, your approval). Readings from any other observer are kept
-but left out of the charts. To see them,
-call the API with `include=untrusted`, for example
+but left out of the charts. To see them, call the API with `include=untrusted`, for example
 `/api/v1/nodes/{nodeId}/telemetry?range=168h&include=untrusted`. The answer also says how many
 readings it left out. See the [API contract](api-contract.md#node-telemetry).
 
-A Poller tag means a stored claim exists for that observer, whether or not it is assigned a repeater. The hourly cleanup removes a claim about a day after the last one received, and the tag goes with it. Claims from a blocked observer are not stored. An observer blocked after claiming keeps the tag until its claim is cleaned up. With polling off no new claims are stored, so existing tags clear within about a day. The API carries it as `isPoller` on nodes, and `GET /nodes` takes `poller=true|false`.
+An observer's node carries a Poller tag while Beacon holds a claim from it, whether or not it is
+assigned a repeater. The hourly cleanup removes a claim about a day after the last one was
+received, and the tag goes with it. Claims from a blocked observer are not stored. An observer
+blocked after claiming keeps the tag until its claim is cleaned up. With polling off no new
+claims are stored, so existing tags clear within about a day. The API carries the tag as
+`isPoller` on nodes, and `GET /nodes` takes `poller=true|false`.
 
 An observer that sends readings and no claim, as the firmware's local mode does, has the Poller tag
 marked Local (`isLocalPoller` in the API, from server 2.3.3). It keeps the tag while one of its
@@ -247,9 +268,14 @@ for. It has no slots or login state to show, because those come from a claim. Wh
 from it, it becomes one of your own pollers or a foreign one instead. This needs
 `polling.foreign_claims: check`, since a reading with no claim behind it is only stored then.
 
-An observer whose claim is foreign has the Poller tag marked Foreign (`isForeignPoller` in the API). A
-repeater's telemetry is labelled as a foreign source when all of its readings came from foreign
-observers, and as including foreign readings when some did.
+An observer whose claim is foreign has the Poller tag marked Foreign (`isForeignPoller` in the
+API).
+
+A repeater's telemetry is labelled "Foreign source" when all of the readings shown came from
+observers this server does not manage, and "Includes foreign readings" when some did. When those
+observers all run in local mode the label says Local instead of Foreign. The node's Telemetry
+panel shows the label beside the range buttons. An Atlas card shows it in the Telemetry tab's
+bottom row, which always says when the last reading was.
 
 An observer with the Poller tag also has a Poller view on its node, beside Node and Observer, in
 Beacon Web and the mobile app. It shows:
@@ -268,7 +294,10 @@ Anyone who can open the node sees this, including which repeaters are requested 
 Atlas card for the node has a Poller tab, see [Atlas](atlas.md#the-tab-a-card-opens-on). The route
 is `GET /nodes/{nodeId}/poller`, see the [API contract](api-contract.md#node-poller).
 
-A gap in a chart means there is no usable value for that series in that bucket. The cause can be the poll cadence (status values arrive every few hours), a field the repeater does not report, a counter that was inconsistent and was dropped, or a missed poll. It does not mean the repeater was down.
+A gap in a chart means there is no usable value for that series in that bucket. The cause can
+be the poll cadence (status values arrive every few hours), a field the repeater does not
+report, a counter that was inconsistent and was dropped, or a missed poll. It does not mean the
+repeater was down.
 
 ## Pause, exclude and block
 
