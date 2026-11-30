@@ -145,9 +145,10 @@ it has readings from the last 30 days. The tab keeps its own four tiles, chosen 
 noise floor, uptime, airtime, temperature, packets, signal and errors, separate from the Observer
 view's tiles. A repeater with extra sensors also offers humidity, pressure, gas, power, current and
 sensor voltage, each only while it has readings of it in the window. A sensor tile shows the lowest
-sensor channel that carries its value and names that channel; the node's Telemetry panel charts
-every channel. The gas tile reads Air quality when the sensor sends an index instead of a
-resistance. A new card shows battery, noise floor, uptime and airtime. Both the tab and the
+sensor channel that carries its value; the node's Telemetry panel charts every channel. The gas tile reads Air quality when the sensor sends an index instead of a
+resistance, and carries a chip in its corner with how far the sensor's own calibration has got, from 0/3 to
+3/3: below 3 the index is the sensor's estimate. The Telemetry panel's air quality chart carries
+the same status in words. A new card shows battery, noise floor, uptime and airtime. Both the tab and the
 tiles are saved with the card as `view: "telemetry"` and `telemetryTiles`. A card pinned to
 Telemetry that loses the tab opens on Analytics.
 
