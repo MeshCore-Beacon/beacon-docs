@@ -41,14 +41,15 @@ failing channel never holds back the other.
 
 A user sets rules per radio on their Atlas. A radio has one rule per kind. Which kinds a radio
 offers depends on what it is and what Beacon has seen it report. Kinds that need readings are
-offered for a repeater only while Beacon is polling it, meaning an observer holds it as a polling
-assignment right now; the user is told to request telemetry for it first (see
-[Requested telemetry](telemetry-requests.md)).
+offered for a repeater only while telemetry is arriving for it: an observer holds it as a polling
+assignment right now, or a trusted reading of it is under 36 hours old. Otherwise the user is told
+to request telemetry for it first (see [Requested telemetry](telemetry-requests.md)).
 
 | Kind | Radios | Threshold |
 |---|---|---|
-| `gone_quiet` | all | Hours: 12, 24 or 48. Also 3 and 6 for observers and polled repeaters. |
+| `gone_quiet` | all | Hours: 3, 6, 12, 24 or 48. A repeater nobody polls is only heard through its adverts, so a short window can false-alarm on one; pick to suit the radio. |
 | `back_online` | all | None. Needs an enabled `gone_quiet` rule on the same radio. Notifies when that rule recovers. |
+| `telemetry_stopped` | repeaters and room servers with telemetry | Hours without a reading: 3, 6, 12, 24 or 48. Any trusted reading counts, status or telemetry. The clock runs from the newest reading or from when the rule was set, whichever is later, so there is no alert about the past. It clears on the next reading and keeps firing however long the readings stay away, also after `polling.reading_retention` has deleted the last one. |
 | `clock` | repeaters, room servers | Seconds of drift: 300, 3600 or 86400. Fires after two adverts in a row beyond it. Beacon keeps the drift of each repeater's last 16 adverts, so a breach that came and went between two passes still fires once. |
 | `battery_low` | with a battery reading | Millivolts, 2500 to 5000. |
 | `battery_falling` | with a battery reading | Millivolts per day: 100, 200 or 300. |
@@ -70,8 +71,10 @@ no alert about the past. Taking a radio off the Atlas deletes its rules. A `back
 `gone_quiet` rule is turned off or deleted reads `inactive` and sends nothing.
 
 The overview marks each radio `polled` while it has a current source of telemetry, which is what
-offers the 3 and 6 hour `gone_quiet` thresholds and the telemetry kinds. A repeater is polled while
-an observer holds it as a polling assignment (a standby counts). An observer is polled only if it
+offers the telemetry kinds. A repeater is polled while an observer holds it as a polling assignment
+(a standby counts), or while its newest trusted reading is under 36 hours old. The second case
+covers a repeater read by a poller this server does not assign (see
+[Repeater polling](repeater-polling.md)). An observer is polled only if it
 sent status telemetry in the last 24 hours. Old readings alone do not count, so a radio that was
 polled can turn `polled: false`; its telemetry kinds then move to `unavailable` with code
 `not_polled` (repeater) or `observer_no_data` (observer), and its telemetry rules read `inactive`.

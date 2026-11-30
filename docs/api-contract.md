@@ -1588,7 +1588,7 @@ GET /api/v1/me/alerts
     "push": { "available": true, "enabled": true, "hasDevice": true } },
   "targets": [
     { "id": "uuid or null", "kind": "node", "publicKey": "<64 hex>", "name": "Hilltop", "polled": true,
-      "available": ["gone_quiet", "back_online", "clock", "battery_low"],
+      "available": ["gone_quiet", "back_online", "telemetry_stopped", "clock", "battery_low"],
       "unavailable": { "temperature": "This repeater does not report a temperature." },
       "unavailableCodes": { "temperature": "no_data" },
       "rules": [
@@ -1599,11 +1599,11 @@ GET /api/v1/me/alerts
 One target per Atlas pin, in Atlas order. `id` is the node's or observer's id as used by
 `/nodes/{id}` and `/observers/{id}`, or `null` when the radio no longer exists. `polled` is true while
 the radio has a current source of telemetry: for a repeater, an observer holds it as a polling
-assignment now; for an observer, it sent status telemetry in the last 24 hours. Old readings do not
+assignment now or its newest trusted reading is under 36 hours old (a poller this server does not
+assign); for an observer, it sent status telemetry in the last 24 hours. Older readings do not
 count, so a target that was polled can read `polled: false`, its telemetry kinds then move to
 `unavailable` with `not_polled` (repeater) or `observer_no_data` (observer), and its telemetry rules
-read `inactive`. It is what offers the telemetry kinds and, for a repeater, the 3 and 6 hour
-`gone_quiet` thresholds. `available` is always an array and `unavailable` always an object of kind to
+read `inactive`. It is what offers the telemetry kinds. `available` is always an array and `unavailable` always an object of kind to
 English reason. `unavailableCodes` is always an object with the same keys, kind to a stable code a
 client can translate; fall back to the sentence for a code it does not know.
 
@@ -1627,7 +1627,7 @@ Reason codes (`unavailableCodes`, and `reasonCode` in the `kind_unavailable` err
 |---|---|
 | `observer_no_data` | An observer does not report this value. |
 | `repeaters_only` | Only repeaters report this value; the radio is not one. |
-| `not_polled` | No observer holds this repeater as a polling assignment now; request telemetry for it first. |
+| `not_polled` | No telemetry is arriving for this repeater: no observer holds it as a polling assignment and it has no trusted reading from the last 36 hours. Request telemetry for it first. |
 | `no_data` | A polled repeater does not report this value. |
 | `observer_no_clock` | Observers have no clock drift value. |
 | `clock_repeaters_only` | Only repeaters and room servers report a clock. |
@@ -1638,8 +1638,9 @@ Kinds, thresholds and ranges (`threshold` is null where none is taken):
 
 | `kind` | Unit | Accepted |
 |---|---|---|
-| `gone_quiet` | hours | 12, 24, 48; also 3 and 6 for observers and polled repeaters |
+| `gone_quiet` | hours | 3, 6, 12, 24, 48 |
 | `back_online` | none | null. Needs an enabled `gone_quiet` rule on the radio. |
+| `telemetry_stopped` | hours | 3, 6, 12, 24, 48 (repeaters and room servers with telemetry). Hours since the newest trusted reading, or since the rule was set if that is later. |
 | `clock` | seconds | 300, 3600, 86400 |
 | `battery_low` | millivolts | 2500 to 5000 |
 | `battery_falling` | millivolts per day | 100, 200, 300 |
@@ -1751,7 +1752,7 @@ with associated data `"beacon-push/v1:" + pushId`. It opens to the notice, not t
 |---|---|
 | `kind` | An alert kind from the table above, or `request_attention`. Ignore a notice of a kind you do not know. |
 | `name` | The radio's name, already cleaned and cut to 40 characters (see [Names in alerts](alerts.md#names-in-alerts)). Cap it again before showing it. |
-| `value` | The figure the sentence gives, in the kind's unit: hours for `gone_quiet`, millivolts for the battery kinds, tenths of a degree C for `temperature`, dBm for `noise_high`, seconds for `clock`, minutes for `observer_offline`. Always `null` for `back_online`, `rebooted` and `request_attention`, which give no figure. |
+| `value` | The figure the sentence gives, in the kind's unit: hours for `gone_quiet` and `telemetry_stopped`, millivolts for the battery kinds, tenths of a degree C for `temperature`, dBm for `noise_high`, seconds for `clock`, minutes for `observer_offline`. Always `null` for `back_online`, `rebooted` and `request_attention`, which give no figure. |
 | `detail` | For `request_attention`: `login_failed`, `admin_stopped` or `disabled`. Otherwise empty. |
 | `targetKind`, `publicKey`, `id` | The radio, to open it on tap: by `id` when present, else by key. |
 | `tempUnit` | `c` or `f`, the instance's display unit for temperatures. |
