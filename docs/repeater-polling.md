@@ -288,6 +288,9 @@ Beacon Web and the mobile app. It shows:
 - one row for each repeater: poller, standby or not assigned, the state it reports, its last reply
   with SNR and RSSI, whether that reading was signed, and how many of the repeater's adverts Beacon
   heard through it
+- for a foreign observer or one with no claim, whether each repeater is its own or requested, taken
+  from its last signed reading. Nothing is shown when that reading does not say (unsigned, or
+  firmware from before December 2026)
 
 Anyone who can open the node sees this, including which repeaters are requested and a
 `login_failed` or `admin_stop` state. On the web the observer's dashboard shows the same, and an

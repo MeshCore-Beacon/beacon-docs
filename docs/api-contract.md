@@ -677,7 +677,8 @@ The other side of [Node polling](#node-polling): what an observer that polls say
       "evidenceCount": 14,
       "latestReadingAt": 1795799000000,
       "latestReadingRssi": -87,
-      "latestReadingSigned": true
+      "latestReadingSigned": true,
+      "latestReadingRequested": false
     }
   ]
 }
@@ -715,6 +716,7 @@ Each target:
 | `latestReadingAt` | `sampledAt` of the newest reading this observer delivered for the repeater, trusted or not. `null` when it has delivered none. |
 | `latestReadingRssi` | How strongly the observer heard the repeater's reply for that reading, in dBm. `null` when there is no reading or its firmware does not report it. From 2.3.1. |
 | `latestReadingSigned` | `true` when that reading carried the observer's signature and it checked out (see [Reading signature](#reading-signature)). From 2.3.1. |
+| `latestReadingRequested` | What that reading, when signed, says of the repeater: `true` when the observer polled it on a request, `false` when it is the observer's own. `null` when the reading does not say: there is none, it is unsigned, or its firmware is older than the flag (poll builds before 2026-12-01). Unlike `requested` it is also set for a foreign observer and for one with no claim. From 2.3.5; an older server leaves the field out. |
 
 #### MeshMapper repeater details
 
@@ -2140,6 +2142,10 @@ malformed reading (no `node_id`, an unknown `method`, a missing or unreadable `s
 - `rssi` is the signal strength of the repeater's reply at the observer, a whole number in dBm
   (from 2.3.1). Beacon stores it when it is between -200 and 0 and ignores any other value. The
   poller view returns the newest one as `latestReadingRssi`.
+- `requested` is `true` on a reading of a repeater the observer polls on a request, and left out
+  otherwise (poll firmware from 2026-12-01). From 2.3.5 Beacon stores it for a signed reading, as
+  requested or not, and the poller view returns the newest one as `latestReadingRequested`. In an
+  unsigned message it is ignored.
 
 #### Reading signature
 
