@@ -82,7 +82,7 @@ MCP has its own limits, separate from the REST rate limit.
 | `requests_per_minute` | `120` | Budget per client in a one-minute window. A client is a key in private mode, an IP address in public mode (IPv6 per /64). Over it: `429` with `Retry-After`. |
 | `keys[].requests_per_minute` | the value above | Budget for one key. |
 | `max_concurrent` | `16` | Tool calls and resource reads running at once, all clients together. |
-| `max_concurrent_per_client` | `4` | The same, for one client. |
+| `max_concurrent_per_client` | `8` | The same, for one client. An assistant often makes several calls in parallel. |
 | `allowed_origins` | none | Extra browser origins (`scheme://host[:port]`) allowed to call `/mcp`. |
 
 Every limit is 1 to 100000; anything else stops startup.
@@ -102,8 +102,10 @@ Assistants that reach your server through a model provider all arrive from that 
 addresses. In public mode they share one IP budget, which is another reason to give your own bot a
 key.
 
-The [fail2ban jails](../app_config/fail2ban/README.md) match `/api/` only. They neither count nor
-ban `/mcp` traffic.
+The [fail2ban jails](../app_config/fail2ban/README.md#mcp-endpoint) for `/api/` do not count
+`/mcp`. Two looser ones do: a flood jail and one for clients that keep going through their 429s.
+They ship in observe mode. Read the note there about shared provider addresses before enforcing
+them.
 
 ## Live updates
 

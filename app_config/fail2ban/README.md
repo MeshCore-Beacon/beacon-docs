@@ -35,7 +35,7 @@ there (every connection comes from the CDN, so a ban hits all users); block at t
 **Two ways to block.** By source IP (`remote_ip` / `Require not ip`) or by User-Agent signature
 (`@blocked_ua` / `SetEnvIfNoCase`). A scraper that identifies itself, like the
 `mesh.hansimgamr.net am-i-connected` client found on day 0, is better blocked by UA: it survives an
-IP change and leaves the operator's own browser alone. Both apply to `/api/*` and `/ws` only.
+IP change and leaves the operator's own browser alone. Both apply to `/api/*`, `/ws` and `/mcp` only.
 
 Smoke test on either box (the app's request log line must show your real IP as `client_ip`, not 1.2.3.4):
 
@@ -93,6 +93,38 @@ beacon-server's own per-IP limit (`ratelimit.requests_per_minute`, 600 by defaul
 with 429s; the flood `maxretry` of 900 sits 1.5× above that allowance, so only a client that keeps
 going after its 429s gets banned (the web app waits out Retry-After). Re-derive it if you change the
 server limit. Consider `bantime.increment` only after a clean week.
+
+### MCP endpoint
+
+The three jails above match `/api/` only. The optional [MCP endpoint](../../docs/mcp.md) at `/mcp`
+has two of its own, in the same jail files and with the same conventions (observe mode first, flat
+10 min ban):
+
+| Jail | Counts | Trips at | Why |
+|---|---|---|---|
+| `beacon-mcp-flood` | every `/mcp` request | 1,800 in 60 s | 30 requests a second for a full minute; three times a 600-a-minute key's allowance |
+| `beacon-mcp-429` | `/mcp` responses with status 429 | 600 in 10 min | one throttled request a second for ten minutes: a client that never backs off |
+
+They are loose on purpose, and there is no hourly jail for `/mcp`. An assistant that reaches you
+through a model provider arrives from that provider's addresses, shared with every other user of
+that provider, so one IP can be many unrelated people. Banning it cuts them all off, your own bot
+included. beacon-server's limits (`mcp.requests_per_minute`, per key in private mode) are the real
+control; these jails only stop a client that ignores them at volume.
+
+Before you enforce them:
+
+- Add the address ranges of the provider your own bot uses to `ignoreip`, if it publishes them.
+- If you raise a key above 600 requests a minute, raise the flood `maxretry` to about three times
+  the largest key.
+- In public mode, all assistants behind one provider share one `mcp.requests_per_minute` budget.
+  When it is spent they all get 429s, and `beacon-mcp-429` counts every one. Watch the dummy log
+  for a week first, and leave that jail in observe mode if a provider address shows up there.
+
+`filter.d/beacon-mcp-auth.conf` matches `/mcp` requests refused for a missing or wrong key (401).
+No jail ships for it. A stranger can send keyless requests through the same provider your bot
+uses; the 401s come from the shared addresses, and a jail would ban your bot along with them. A
+401 costs the server almost nothing. Add a jail for it only if every legitimate caller has its own
+fixed address, and list those in `ignoreip`.
 
 ## 3. Finding scrapers by hand
 

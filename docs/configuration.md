@@ -531,7 +531,7 @@ default. Your reverse proxy must also forward `/mcp` to beacon-server; see
 | `keys` | none | Named callers. With any key set the endpoint is private and every request needs one. Each entry has a `name` (1 to 32 of `a-z`, `0-9`, `-`, `_`), a `key` of at least 32 characters with no whitespace, and an optional `requests_per_minute`. Keys can also come from `BEACON_MCP_KEYS`. |
 | `requests_per_minute` | `120` | Budget per client in a one-minute window: per key in private mode, per IP address otherwise. A request costs one and so does each lookup it makes. |
 | `max_concurrent` | `16` | Tool calls and resource reads running at once, all clients together. |
-| `max_concurrent_per_client` | `4` | The same, for one client. |
+| `max_concurrent_per_client` | `8` | The same, for one client. |
 | `allowed_origins` | none | Extra browser origins, as `scheme://host[:port]` with no path, that may call `/mcp`. |
 | `subscriptions.enabled` | `true` | Offer change notices for nodes and observers. |
 | `subscriptions.traffic` | `false` | Also offer them for packets and channels. |
