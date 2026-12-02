@@ -128,8 +128,9 @@ must let a response stay open for longer than `max_duration`.
 
 ## What assistants get
 
-- **31 tools**, all read-only. They cover areas, nodes, observers, polling and telemetry, network
-  statistics and rankings, packets, channels and messages, routes and traces. Two generic tools
+- **37 tools**, all read-only. They cover areas, nodes, observers, polling and telemetry, network
+  statistics and rankings, comparisons of two areas, nodes or observers, packets, channels and
+  messages, routes and traces, brokers and scopes. Two generic tools
   list and call any of the 54 public read operations for the rare question the others do not cover.
 - **Resources** for single nodes, observers, packets, channels, traces, regions and IATA areas,
   under `beacon://` URIs.
@@ -154,7 +155,7 @@ The endpoint speaks the current protocol revision (`2026-07-28`) and earlier one
 `2024-11-05`. It is a single `POST` endpoint with no sessions. Clients that only know the older
 two-endpoint HTTP+SSE transport cannot connect.
 
-The tool list is about 36 KB. A client sends it to its model with every request, so a bot on a
+The tool list is about 44 KB. A client sends it to its model with every request, so a bot on a
 small budget should enable only the tools it needs, if its client can filter them.
 
 ## Checking it works
