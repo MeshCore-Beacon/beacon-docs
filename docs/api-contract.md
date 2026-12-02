@@ -2124,7 +2124,7 @@ Ed25519 signature made with the observer's own key, as 128 hex characters. A sig
 exactly one reading. The signed message is one line built from the fields:
 
 ```text
-corescope-reading/v1|<v>|<origin_id>|<timestamp>|<node_id>|<method>|<sampled_at>|<battery_mv>|<temperature_c>|<snr>|<rssi>|<reply_hops>|<tag>|<packet_hash>|<lpp>|<stats>
+corescope-reading/v1|<v>|<origin_id>|<timestamp>|<node_id>|<method>|<sampled_at>|<battery_mv>|<temperature_c>|<snr>|<rssi>|<reply_hops>|<tag>|<packet_hash>|<lpp>|<stats>|<requested>
 ```
 
 - `origin_id`, `node_id`, `packet_hash` and `lpp` in lowercase hex; `timestamp` and `sampled_at`
@@ -2132,8 +2132,13 @@ corescope-reading/v1|<v>|<origin_id>|<timestamp>|<node_id>|<method>|<sampled_at>
 - Numbers as plain integers: `temperature_c` and `snr` times 10, the rest as sent.
 - `stats` is each field as `<name>=<value>`, sorted by name and joined with commas, with `last_snr`
   times 100.
+- `requested` is `1` when the reading carries `"requested": true`, which the firmware sets for a
+  repeater it polls on a user's request and leaves out otherwise. The part is then empty, so the
+  line ends in `|`.
 - A field the reading does not carry is an empty string. `origin`, `plugin` and `source` are
   outside the signature.
+- Poll firmware built before 2026-12-01 signs the line without the final `|<requested>`. Beacon
+  accepts that line too, for a reading with no `requested` field.
 
 From 2.3.1 Beacon checks it:
 
@@ -2143,8 +2148,8 @@ From 2.3.1 Beacon checks it:
   form, a missing or negative `reply_hops`, a `node_id` that is not 64 hex characters, a
   `packet_hash` that is not 16 hex characters, a whole-number field not written as a plain integer,
   a `temperature_c` or `snr` finer than one decimal, a `last_snr` finer than two, a `stats`
-  field not in the list above, a v1 message with no `battery_mv`, a `null` in a signed field, or
-  any key named twice or not in plain lowercase.
+  field not in the list above, a v1 message with no `battery_mv`, a `requested` that is anything
+  but `true`, a `null` in a signed field, or any key named twice or not in plain lowercase.
 
 ---
 
