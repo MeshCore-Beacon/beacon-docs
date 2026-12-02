@@ -58,6 +58,21 @@
 		}
 	}
 
+	# MCP endpoint for AI assistants; beacon-server answers it only while mcp.enabled is on
+	handle /mcp {
+		respond @blocked_ip "Forbidden" 403 {
+			close
+		}
+		respond @blocked_ua "Forbidden" 403 {
+			close
+		}
+		reverse_proxy app:8080 {
+			header_up X-Real-IP {remote_host}
+			# change notices are a long-lived stream; pass them on as they arrive
+			flush_interval -1
+		}
+	}
+
 	# The push server's daily domain check; beacon-server answers it while push is on
 	handle /.well-known/beacon-push {
 		reverse_proxy app:8080 {

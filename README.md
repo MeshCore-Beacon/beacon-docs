@@ -164,6 +164,7 @@ gone private; see [Troubleshooting](docs/troubleshooting.md#docker-compose-up-fa
 - [User accounts](docs/accounts.md): optional sign-in, SMTP, CORS for a split deployment, limits and the operator user routes.
 - [Requested telemetry](docs/telemetry-requests.md): users asking for a repeater to be polled, approving observers, guest passwords.
 - [Alerts](docs/alerts.md): rules on Atlas radios, email and push delivery.
+- [MCP endpoint](docs/mcp.md): optional read-only access for AI assistants and bots, public or behind keys.
 - [Configuration](docs/configuration.md): every environment variable and a map of `config.yaml`.
 - [Reverse proxy](docs/reverse-proxy.md): Caddy, nginx, Apache, rate limits, split origins, and an RSA certificate for observers.
 - [Securing a deployment](docs/security.md): the admin key, the listener, origins, bans.

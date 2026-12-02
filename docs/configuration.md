@@ -28,6 +28,7 @@ to open).
 | `WEB_DOMAIN` | unset | The web app's host when it is not `DOMAIN` (deployment type 2). Used for the links in mail and for the origin check on signed-in requests. |
 | `BEACON_API_KEY` | unset | Bearer key for `/api/v1/admin/*`. When set, even to an empty string, it replaces `auth.api_key` from the config file. See [Admin API key](#admin-api-key). |
 | `MESHMAPPER_API_KEY` | unset | Regional or grouped-region key for enabled MeshMapper imports. When set, even to an empty string, it replaces `meshmapper.api_key`. Missing keys leave imports unconfigured while Beacon keeps running. See [MeshMapper API key](#meshmapper-api-key). |
+| `BEACON_MCP_KEYS` | unset | Keys for the [MCP endpoint](mcp.md) in private mode, as `name:key` pairs separated by commas. Adds to `mcp.keys`; a name already in the file takes the key from here. See [MCP endpoint](#mcp-endpoint). |
 | `BEACON_SECRET_KEY` | unset | 32 random bytes in base64. Seals the guest passwords of [telemetry requests](telemetry-requests.md). See [BEACON_SECRET_KEY](#beacon_secret_key). |
 | `BEACON_PUSH_SECRET` | unset | The Push secret from registering the server with the push server. Required when `alerts.push.enabled` is true; has no YAML key. See [Alerts](alerts.md#push). |
 | `BEACON_SMTP_PASSWORD` | unset | Password for `mail.username`. Read only when `accounts.mode` is `local`; it has no YAML key. See [User accounts](#user-accounts). |
@@ -94,6 +95,7 @@ which ones to read.
 | `alerts` | The alert channels: `email.enabled` and `push.enabled`, with `push.id`. Off by default. Needs accounts. | You want [Alerts](alerts.md). See [Alerts](#alerts). |
 | `display` | The units clients show: `temperature_unit` and `distance_unit`. | You want Fahrenheit or miles. See [Display units](#display-units). |
 | `atlas` | `limit`: how many cards one Atlas holds. Default 20. | You want larger or smaller Atlases. See [Atlas size](#atlas-size). |
+| `mcp` | The optional [MCP endpoint](mcp.md) at `/mcp` for AI assistants: on or off, keys for private mode, its own rate limits. Off by default. | You want assistants or a bot to read this server. See [MCP endpoint](#mcp-endpoint). |
 | `backup` | Turns on the admin backup download. Off by default. | You want [Backup and export](backup-export.md). |
 | `packets` | How long packets, observations and channel messages are kept. Default 7 days. | Disk is tight, or you want more history. |
 | `analytics` | How long hourly stats rollups are kept. Default 90 days. They outlive raw packets. | You want longer stats windows. |
@@ -516,6 +518,47 @@ atlas:
 
 Clients read it from `limits.atlas` in [Server info](api-contract.md#server-info). Lowering it deletes nothing: an Atlas
 already over the new cap still loads, but takes no new cards, and a signed-in user cannot sync it until they remove some.
+
+## MCP endpoint
+
+The `mcp` block turns on the read-only [MCP endpoint](mcp.md) at `/mcp`. It is optional and off by
+default. Your reverse proxy must also forward `/mcp` to beacon-server; see
+[Reverse proxy](reverse-proxy.md#mcp).
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | Serve `/mcp`. While it is off the path answers `404`. |
+| `keys` | none | Named callers. With any key set the endpoint is private and every request needs one. Each entry has a `name` (1 to 32 of `a-z`, `0-9`, `-`, `_`), a `key` of at least 32 characters with no whitespace, and an optional `requests_per_minute`. Keys can also come from `BEACON_MCP_KEYS`. |
+| `requests_per_minute` | `120` | Budget per client in a one-minute window: per key in private mode, per IP address otherwise. A request costs one and so does each lookup it makes. |
+| `max_concurrent` | `16` | Tool calls and resource reads running at once, all clients together. |
+| `max_concurrent_per_client` | `4` | The same, for one client. |
+| `allowed_origins` | none | Extra browser origins, as `scheme://host[:port]` with no path, that may call `/mcp`. |
+| `subscriptions.enabled` | `true` | Offer change notices for nodes and observers. |
+| `subscriptions.traffic` | `false` | Also offer them for packets and channels. |
+| `subscriptions.max_streams` | `64` | Open notice streams, all clients together. |
+| `subscriptions.max_streams_per_client` | `4` | Open notice streams for one client. |
+| `subscriptions.max_duration` | `30m` | How long one stream may stay open, 1m to 24h. |
+| `subscriptions.debounce` | `500ms` | At most one notice per resource in this interval, 0 to 10s. |
+
+```yaml
+mcp:
+  enabled: true
+  keys:
+    - name: discord-bot
+      requests_per_minute: 600
+```
+
+with the key itself in `.env`:
+
+```
+BEACON_MCP_KEYS=discord-bot:<64 hex characters>
+```
+
+The section is checked even while `enabled` is false. These stop startup: a key shorter than 32
+characters or with whitespace in it, a key or a name used twice, a name with other characters, a
+count outside 1 to 100000, a duration outside its range, an origin with a path, and a
+`BEACON_MCP_KEYS` entry that is not `name:key`. A key written in `config.yaml` is copied into
+[backups](backup-export.md) with the rest of the file, so prefer the environment variable.
 
 ## Display units
 

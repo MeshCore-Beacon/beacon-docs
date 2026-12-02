@@ -155,6 +155,15 @@ shows how to check it. If you enforce the [fail2ban jails](../app_config/fail2ba
 add `protocol="tcp,udp"` to the ban action as shown there: the default bans TCP only, so a
 banned address could still reach the site over HTTP/3.
 
+## The MCP endpoint needs a proxy route
+
+The server release after 2.3.4 adds an optional [MCP endpoint](mcp.md) at `/mcp`. It is off by
+default, so an upgrade changes nothing. If you turn it on, an existing deployment also needs a new
+route in its reverse proxy: without it `/mcp` reaches the web app, not beacon-server, and
+assistants get a web page back. Copy the `/mcp` block for your proxy from
+[Reverse proxy](reverse-proxy.md#mcp), reload the proxy, then set `mcp.enabled: true` and restart
+beacon-server.
+
 ## Upgrading to 2.3.4 from 2.3.3
 
 Server 2.3.4 pairs with Beacon Web 2.3.4 and BEACON Mobile 2.3.4, and raises both minimum client

@@ -105,6 +105,30 @@ Retry-After: 30
 
 Retry after `Retry-After`. A first fill can take minutes, so a client that gives up after a few retries should let the user retry later.
 
+## MCP
+
+A server with `mcp.enabled` also answers the [Model Context Protocol](https://modelcontextprotocol.io)
+at `/mcp` (outside `/api/v1`), for AI assistants. It is a second, read-only way into the public
+`GET` routes on this page and adds no data: each tool, resource and prompt is answered by the same
+handlers, so filters, limits and error meanings are the ones described here. Account, admin and
+ticket routes are not reachable through it.
+
+- Transport: Streamable HTTP, one `POST` endpoint, no sessions. `GET` answers `405`. Off: `404`.
+- Auth: none in public mode. In private mode `Authorization: Bearer <key>`; missing or wrong is
+  `401` with code `unauthorized` and `WWW-Authenticate: Bearer`.
+- Limits are its own, not the REST rate limit: `429` with code `rate_limited` and `Retry-After`
+  when a client is over `mcp.requests_per_minute`.
+- A browser request from an origin that is not allowed gets `403` with code `forbidden_origin`.
+- Tool results are JSON with `status` (`ok`, `not_found`, `ambiguous` or `error`), `summary`,
+  `scope`, `data`, `page`, `candidates`, `links`, `notes` and `error`. Unlike REST, times in the
+  default `concise` detail level are ISO 8601 UTC; `detail: "detailed"` returns the REST fields
+  unchanged, with epoch-millisecond times.
+- Tool errors carry one of `INVALID_ARGUMENT`, `NOT_FOUND`, `DEADLINE_EXCEEDED`,
+  `RESPONSE_TOO_LARGE`, `RESOURCE_EXHAUSTED`, `UNAVAILABLE` or `INTERNAL`.
+
+Setup, modes and the full list of limits are in [MCP endpoint](mcp.md). The tool list is not part
+of this contract: clients read it from the server, and it can change between releases.
+
 ## Versioning
 
 Path is the contract: `/api/v1/`. Breaking changes get `/api/v2/`. Backward-compatible additions just expand the existing payloads. WebSocket messages include a `type` discriminator and a top-level `v: 1` field so we can evolve in place.
