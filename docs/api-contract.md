@@ -739,7 +739,19 @@ when Beacon last fetched the list. Text is admin-entered on MeshMapper, so escap
     { "scope": "yow", "observedAt": 1791200000000, "observedPackets": 37, "proof": "multibyte", "reportedAt": 1791100000000 }
   ],
   "scopesCheckedAt": 1791100000000,
-  "defaultScope": { "name": "yow", "state": "named", "updatedAt": 1791230000000, "source": "advert" }
+  "defaultScope": { "name": "yow", "state": "named", "updatedAt": 1791230000000, "source": "advert" },
+  "range": {
+    "computedAt": 1791229200000,
+    "disc": {
+      "n": 412, "newest": 1791225600000,
+      "p50Km": 3.7, "p80Km": 9.2, "p95Km": 21.4, "maxKm": 55,
+      "bySnr": {
+        "strong": { "n": 120, "p50Km": 1.1, "p80Km": 2.4 },
+        "weak": { "n": 122, "p50Km": 8.8, "p80Km": 17.5 }
+      }
+    },
+    "firstHop": { "n": 2310, "newest": 1791225000000, "p50Km": 4.4, "p80Km": 11, "p95Km": 26, "maxKm": 61 }
+  }
 }
 ```
 
@@ -750,6 +762,15 @@ when Beacon last fetched the list. Text is admin-entered on MeshMapper, so escap
   `observedAt`/`observedPackets` (seen forwarding), `reportedAt` (an observer asked it) and
   `uploadedAt` (a wardriver's app asked it) are omitted for sources that never confirmed it.
   `scopesCheckedAt` present with empty `scopes` means it answered with none.
+- `range` is how far away the repeater was measured hearing mobiles, from MeshMapper's wardriving
+  samples. It is omitted when MeshMapper has not measured the repeater, and each block inside it
+  is omitted on its own. `disc` comes from zero-hop discovery pings, `firstHop` from wardriving
+  pings whose first hop was this repeater. `n` is the number of samples; `p50Km`, `p80Km`, `p95Km`
+  and `maxKm` are the distance from the repeater to the mobile at those percentiles, always in
+  kilometres. `bySnr` (on `disc` only) splits the samples by the signal the repeater measured into
+  `strong`, `medium` and `weak`; a band without enough samples is omitted. Beacon drops a block
+  whose figures are missing, negative, out of order or over 1000 km. Clients show distances in the
+  instance's `display.distanceUnit`.
 - `defaultScope.state` is `named`, `unknown` (it sets one MeshMapper can't name yet) or
   `none`; `name` is only sent when `named`; `source` is `advert` or `reported`. This is
   MeshMapper's view; the top-level `defaultScope` is what Beacon matched from adverts.
