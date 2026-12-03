@@ -71,7 +71,7 @@ Each request falls in one family and one class:
 | `/packets`, `/packets/backfill` | otherwise (including `hashPrefix`) | `packets_global` | list |
 | `/packets/{hash}` | | `packet_detail` | entity |
 | `/routes` | | `routes` | list |
-| `/routes/cross`, `/routes/search` | | `routes` | aggregation |
+| `/routes/carriers`, `/routes/cross`, `/routes/search` | | `routes` | aggregation |
 | `/routes/{iata}/{pathKey}/observations` | | `routes` | entity |
 | `/channels/{id}/messages`, `/messages`, `/messages/backfill` | | `channel_messages` | list |
 | `/stats/*` | | `stats` | aggregation |
@@ -971,6 +971,7 @@ Known routes are fully resolved multi-hop paths distilled from packet history.
 | `GET /routes` | Plain array, newest `lastSeen` first. Params: `iatas` (comma list, at most 100), `iata`, `hopCount`, `cursor` (last item's `lastSeen`, epoch ms), `cursorId` (last item's `id`), `limit` (default 50, larger values clamp to 200). A `hopCount` or `cursor` that is not a number is a `400`. With neither `iatas` nor `iata`, every IATA. |
 | `GET /routes/search?from=&to=[&iatas=]` | Routes within one IATA between two node hash prefixes. `from`, `to` required (hex, 1–4 bytes; widths may differ). `iatas` optional: comma list, at most 100, omitted = every IATA; the single `iata` is still accepted. At most 500 results, ordered by the hop count of the whole stored route, shortest first, then newest `lastSeen`. `hops` is trimmed to source…destination and `hopCount` = `hops.length`, so the returned `hopCount` values are not always ascending. |
 | `GET /routes/cross?fromHash=&toHash=[&iatas=]` | Routes that cross from one IATA into another. `fromHash`, `toHash` required. `iatas` optional: 2–100 codes, omitted = every IATA. The legacy `fromIata`+`toIata` pair is still accepted, but not together with `iatas`. At most 500 results, sorted by `totalHops`, then `crossHop.lastSeen` newest first. |
+| `GET /routes/carriers?fromIata=&toIata=[&hours=][&limit=]` | Relays that carried traffic from one side to the other, busiest first. `fromIata` and `toIata` each take 1-10 codes separated by commas and must not overlap. `hours` 1-72 (default 24), `limit` 1-30 (default 15). `400` when an area has no position and no located observer. |
 | `GET /routes/{iata}/{pathKey}/observations` | Retained reports that match a saved route exactly. `pathKey` comes from a route response. Window: `range` (default `24h`, max `720h`) or `since`+`until` (max 30 days); `pageCursor` for the next page; `limit` default 50. The cursor keeps the hash size and path bytes the first page matched, so later pages follow the same path even if the route's stored prefixes change. `404` when the IATA and `pathKey` name no saved route; `400` for a bad window, limit or cursor. A lookup past the statement limit answers `503` + `Retry-After` ([Cost guards](#cost-guards)). |
 
 To page `/routes`, send the last item's `lastSeen` as `cursor` and its `id` as `cursorId`. Routes share a millisecond often (one batch of upserts), and `cursorId` returns the ones that didn't fit on the previous page. `cursor` alone still works but can skip those ties. `cursorId` must be a positive integer and requires `cursor`; otherwise `400`.
@@ -997,6 +998,14 @@ The single `iata` is matched exactly as sent, so lowercase matches nothing. An `
 ```
 
 `/routes/cross` returns `[{ sourceSegment, crossHop, targetSegment, totalHops }]`, where the segments are hop arrays as above and `crossHop` is `{ fromNode, toNode, fromIata, toIata, lastSeen }`. `sourceSegment` runs from the source node to the boundary node and `targetSegment` from its neighbor across the boundary to the destination node; `fromNode`/`toNode` are that boundary pair (the last and first hops of the segments). `totalHops` is the two segment lengths combined.
+
+`/routes/carriers` returns one object: `{ fromIatas, toIatas, hours, packets, senders, medianHops, truncated?, carriers }`. It is built from flood adverts, because their sender is known: the adverts whose sender's position is nearer to a `from` area than to any `to` area, and that an observer in a `to` area heard. `packets` and `senders` count those adverts and their senders, `medianHops` is their usual path length, and `truncated` is set when only the newest 5,000 adverts or 60,000 paths of the window were read. Each carrier is `{ hashes, packets, share, match, node?, candidates?, pathPosition }`:
+
+- `hashes`: the path hashes counted for it, in hex. `packets` is the adverts with it on a path and `share` that count over `packets` of the answer (0-1).
+- `match`: `exact` when one relay has the hash; `likely` when only one relay within 300 km of the areas has it, or a longer hash on the same paths names it; `ambiguous` when several could be it. `node` is `{ id, name, latitude?, longitude? }` for the first two, `candidates` lists up to five such objects for the third.
+- `pathPosition`: where it usually sits on the path, 0 next to the sender and 1 next to the observer.
+
+It shows what carried traffic in the window, not what would work if a relay failed. For the other direction, swap the two sides.
 
 Both searches return `400` for bad input, and also `hash matches too many areas; use a longer hash or fewer iatas` when a short hash resolves in too many IATAs; show that message to the user. A search that hits the 15s timeout returns `503`.
 

@@ -128,10 +128,10 @@ must let a response stay open for longer than `max_duration`.
 
 ## What assistants get
 
-- **37 tools**, all read-only. They cover areas, nodes, observers, polling and telemetry, network
+- **38 tools**, all read-only. They cover areas, nodes, observers, polling and telemetry, network
   statistics and rankings, comparisons of two areas, nodes or observers, packets, channels and
-  messages, routes and traces, brokers and scopes. Two generic tools
-  list and call any of the 54 public read operations for the rare question the others do not cover.
+  messages, routes and traces, the relays that carry traffic between two areas, brokers and scopes. Two generic tools
+  list and call any of the 55 public read operations for the rare question the others do not cover.
 - **Resources** for single nodes, observers, packets, channels, traces, regions and IATA areas,
   under `beacon://` URIs.
 - **11 prompts** for common tasks such as diagnosing a node or reporting on an area.
