@@ -71,14 +71,14 @@ Each request falls in one family and one class:
 | `/packets`, `/packets/backfill` | otherwise (including `hashPrefix`) | `packets_global` | list |
 | `/packets/{hash}` | | `packet_detail` | entity |
 | `/routes` | | `routes` | list |
-| `/routes/carriers`, `/routes/cross`, `/routes/search` | | `routes` | aggregation |
+| `/routes/carriers`, `/routes/cross`, `/routes/crossings`, `/routes/search` | | `routes` | aggregation |
 | `/routes/{iata}/{pathKey}/observations` | | `routes` | entity |
 | `/channels/{id}/messages`, `/messages`, `/messages/backfill` | | `channel_messages` | list |
 | `/stats/*` | | `stats` | aggregation |
 | `/channels`, `/nodes`, `/observers`, `/traces`, `/nodes/{id}/observations`, `/observers/{id}/adverts` | | `other` | list |
 | `/observers/directory` | region set | `other` | list |
 | `/observers/directory` | otherwise | `other` | aggregation |
-| `/observers/{id}/activity`, `/nodes/{id}/activity` | | `other` | aggregation |
+| `/observers/{id}/activity`, `/nodes/{id}/activity`, `/nodes/{id}/reach` | | `other` | aggregation |
 | `/observers/{id}`, `/observers/{id}/telemetry`, `/nodes/{id}`, `/nodes/{id}/neighbors`, `/channels/{id}`, `/traces/{tag}` | | `other` | entity |
 | everything else (`/iatas*`, `/regions*`, `/scopes*`, `/info`, `/ws-ticket`, `/brokers`, unknown paths) | | `other` | entity |
 
@@ -385,6 +385,7 @@ Adverts with a bad signature are not decoded and have no `parsedPayload`.
 | `GET /nodes/{nodeId}/observations` | Page of observations of packets the node originated, ordered by the packet's first heard time, newest first, then by packet, then by observation ID descending. Observation IDs do not descend across the whole list, and an old packet heard again recently keeps its original place. Cursor is the last item's observation ID; a cursor whose observation no longer exists returns an empty page with `hasMore` false, not an error. |
 | `GET /nodes/{nodeId}/activity?range=24h` | Hourly totals of those observations, with signal averages. See [Node activity](#node-activity). |
 | `GET /nodes/{nodeId}/neighbors` | Plain array of neighbours: `{ id, name, publicKey, nodeType, nodeTypeName, lat, lng, iata, observationCount, firstSeen, lastSeen, snr }`. |
+| `GET /nodes/{nodeId}/reach[?hours=][&maxHops=]` | Where flood packets whose first hop is the node were heard, and after how many hops. See [Node reach](#node-reach). |
 | `GET /nodes/{nodeId}/telemetry?range=168h&interval=6h` | Repeater readings of a polled node, bucketed for charts. See [Node telemetry](#node-telemetry). |
 | `GET /nodes/telemetry/latest` | The newest battery and temperature of every polled node, for map labels. See [Latest node telemetry](#latest-node-telemetry). |
 | `GET /nodes/{nodeId}/polling` | Which observer polls the node and when it last got a trusted reading. See [Node polling](#node-polling). |
@@ -457,6 +458,35 @@ seconds.
   [observer activity](#observers): `rolledUntil` is omitted before the first rollup, and when
   `rawFrom` is later than `rolledUntil` (or `rolledUntil` is missing), the hours between are
   uncovered, not quiet.
+
+#### Node reach
+
+`GET /nodes/{nodeId}/reach` answers "how far do packets that go through this repeater get". It counts flood packets whose **first hop** is the node: the first hash on a heard path is the node's own, at a hash size where no other relay within 300 km shares that hash. Packets are found through observers in areas within 300 km of the node, then followed everywhere they were heard with that first hop. Hops are counted from the sender, so the node itself is hop 1. Params: `hours` 1-72 (default 24), `maxHops` 1-63 (optional: only count hearings at up to that many hops).
+
+```jsonc
+{
+  "node": { "id": "…", "name": "Powerline Trail", "lat": 47.6, "lon": -122.3, "type": "repeater" },
+  "since": 1796325538000, "until": 1796411938000,   // epoch ms
+  "maxHops": 3,                // only when asked for
+  "hashSizesUsed": [2, 3],     // bytes; paths at other sizes are not counted
+  "packets": 412, "hearings": 1930,
+  "farthestKm": 181.4,
+  "hopHistogram": [{ "hops": 1, "packets": 400, "hearings": 900 }],
+  "areas": [{ "iata": "SEA", "packets": 410, "minHops": 1, "medianHops": 2, "km": 4.2 }],
+  "directions": [{ "direction": "SE", "observer": { "id": "…", "name": "…", "iata": "YKM", "lat": 46.6, "lon": -120.5, "km": 181.4, "minHops": 4, "packets": 31 } }],
+  "observers": [{ "id": "…", "name": "…", "iata": "YKM", "lat": 46.6, "lon": -120.5, "km": 181.4, "minHops": 4, "packets": 31 }],
+  "notes": ["…"]
+}
+```
+
+- `packets` counts distinct packets, `hearings` the observer reports of them.
+- `areas` is busiest first. `km` is the distance to the median position of the area's observers that heard one, absent when none of them has a position.
+- `directions` has one entry per 8-point compass direction (`N`, `NE`, … `NW`, in that order) in which a placed observer heard a packet: the farthest one. Mobile observers and observers without a position are counted in `packets`, `hearings` and `areas` but never placed.
+- `observers` lists the placed observers, farthest first, at most 100. `farthestKm` is absent when there is none.
+- `hashSizesUsed` empty means another relay near the node shares its hash at every size: nothing is counted and a note says so.
+- It shows where such packets were heard, not everything the node can reach. Distances are straight lines to observers.
+
+`404` for an unknown node. `422` when the node has no position, or when there is too much traffic to read. `503` when the 20 s limit runs out.
 
 #### Node telemetry
 
@@ -972,6 +1002,7 @@ Known routes are fully resolved multi-hop paths distilled from packet history.
 | `GET /routes/search?from=&to=[&iatas=]` | Routes within one IATA between two node hash prefixes. `from`, `to` required (hex, 1–4 bytes; widths may differ). `iatas` optional: comma list, at most 100, omitted = every IATA; the single `iata` is still accepted. At most 500 results, ordered by the hop count of the whole stored route, shortest first, then newest `lastSeen`. `hops` is trimmed to source…destination and `hopCount` = `hops.length`, so the returned `hopCount` values are not always ascending. |
 | `GET /routes/cross?fromHash=&toHash=[&iatas=]` | Routes that cross from one IATA into another. `fromHash`, `toHash` required. `iatas` optional: 2–100 codes, omitted = every IATA. The legacy `fromIata`+`toIata` pair is still accepted, but not together with `iatas`. At most 500 results, sorted by `totalHops`, then `crossHop.lastSeen` newest first. |
 | `GET /routes/carriers?fromIata=&toIata=[&hours=][&limit=]` | Relays that carried traffic from one side to the other, busiest first. `fromIata` and `toIata` each take 1-10 codes separated by commas and must not overlap. `hours` 1-72 (default 24), `limit` 1-30 (default 15). `400` when an area has no position and no located observer. |
+| `GET /routes/crossings?sideA=&sideB=[&hours=]` | Repeaters and steps on the paths of flood packets heard on both sides, in both directions. `sideA` and `sideB` each take 1-20 three-character codes separated by commas and must not overlap. `hours` 1-72 (default 24). `422` when the packets were heard too widely to read. See [Crossings](#crossings). |
 | `GET /routes/{iata}/{pathKey}/observations` | Retained reports that match a saved route exactly. `pathKey` comes from a route response. Window: `range` (default `24h`, max `720h`) or `since`+`until` (max 30 days); `pageCursor` for the next page; `limit` default 50. The cursor keeps the hash size and path bytes the first page matched, so later pages follow the same path even if the route's stored prefixes change. `404` when the IATA and `pathKey` name no saved route; `400` for a bad window, limit or cursor. A lookup past the statement limit answers `503` + `Retry-After` ([Cost guards](#cost-guards)). |
 
 To page `/routes`, send the last item's `lastSeen` as `cursor` and its `id` as `cursorId`. Routes share a millisecond often (one batch of upserts), and `cursorId` returns the ones that didn't fit on the previous page. `cursor` alone still works but can skip those ties. `cursorId` must be a positive integer and requires `cursor`; otherwise `400`.
@@ -1006,6 +1037,47 @@ The single `iata` is matched exactly as sent, so lowercase matches nothing. An `
 - `pathPosition`: where it usually sits on the path, 0 next to the sender and 1 next to the observer.
 
 It shows what carried traffic in the window, not what would work if a relay failed. For the other direction, swap the two sides.
+
+#### Crossings
+
+`/routes/crossings` answers "which repeaters carry flood traffic between these two groups of areas", for example across a mountain range. Unlike `/routes/carriers` it reads every flood packet, not only adverts, and both directions at once.
+
+Method, in the order it is applied:
+
+1. A packet crosses when at least one area on each side heard it in the window. The newest 2,000 are read.
+2. Its starting side is the side that heard it with the fewest hops. Equal counts are `unclearDirection` and are not read further.
+3. Only the paths recorded on the far side are walked. A hop is matched to a node only when its hash names exactly one node known in the areas of either side. Shared hashes are left out, never guessed. Nodes more than 300 km from every area are not candidates.
+4. An area sits at the median position of its own observers (mobile ones are skipped). A node's side is the side of the nearest area.
+5. A bridge is two matched hops in a row, the first on the starting side and the second on the far side. Only the first such step on a path counts, and an unmatched hop breaks the chain.
+6. Every count is per packet, so one widely heard packet does not dominate.
+
+```jsonc
+{
+  "sideA": ["PAE", "SEA"], "sideB": ["YKM"],
+  "since": 1796325538000, "until": 1796411938000,   // epoch ms
+  "crossingPackets": 2000, "aToB": 1100, "bToA": 700, "unclearDirection": 200,
+  "pathsRead": 5200, "hopsRead": 21000, "hopsMatched": 7100, "hopsMatchedShare": 0.338,
+  "packetsWithMatchedPaths": 1500, "packetsWithCrossingStepSeen": 606,
+  "crossingPoints": [{ "id": "…", "name": "Stacker Repeater", "lat": 46.9, "lon": -120.9, "type": "repeater",
+                       "role": "first hop on the far side", "packets": 284, "share": 0.469 }],
+  "lastHopsBeforeCrossing": [{ "id": "…", "name": "…", "packets": 250, "share": 0.413 }],
+  "bridges": [{ "from": { "id": "…", "name": "…" }, "to": { "id": "…", "name": "…" }, "km": 61.2, "packets": 240, "share": 0.396 }],
+  "repeaters": [{ "id": "…", "name": "…", "side": "A", "packets": 900, "share": 0.6 }],
+  "shareOf": { "crossingPoints": "packetsWithCrossingStepSeen", "bridges": "packetsWithCrossingStepSeen", "repeaters": "packetsWithMatchedPaths" },
+  "map": { "nodes": [{ "id": "…", "name": "…", "lat": 46.9, "lon": -120.9, "side": "B", "packets": 300, "crossings": 284, "label": 1 }],
+           "links": [{ "from": "…", "to": "…", "packets": 240, "crossing": true }] },
+  "notes": ["…"]
+}
+```
+
+- The funnel runs `crossingPackets` → `packetsWithMatchedPaths` (at least one hop matched) → `packetsWithCrossingStepSeen` (a bridge was seen). `hopsMatchedShare` is often about a third, so the answer shows the paths that could be seen, not all traffic.
+- `crossingPoints` are the first hops on the far side, `lastHopsBeforeCrossing` the hops just before them. Each list holds at most 12 rows, busiest first; ties sort by name. `share` is 0-1 of the count `shareOf` names for that list (`lastHopsBeforeCrossing` uses the same count as `crossingPoints`).
+- A place has `lat`, `lon` (4 decimals) and `type` only when known. `side` is `A`, `B` or `unknown`. `km` is present when both ends have a position.
+- `map` is absent when no link can be drawn. It holds at most 45 links between adjacent matched hops with both directions merged, crossing steps first (at most 15), and the nodes on them. `label` 1-12 numbers the nodes, crossing points first. Links are straight lines between hops, not radio paths.
+- `notes` always starts with the method and a reminder that a repeater on most paths is where traffic went, not proof that it is essential. Further notes say when only the newest packets were read, or when one side has no placed observer (then no bridges are worked out, and the repeater counts still stand).
+- Node names are written by mesh users. Show them as data.
+
+`400` for bad input. `422` with `too much traffic to read in one call; use fewer hours or fewer areas` when even the newest 200 packets have more than 300,000 reports. `503` when the 20 s limit runs out.
 
 Both searches return `400` for bad input, and also `hash matches too many areas; use a longer hash or fewer iatas` when a short hash resolves in too many IATAs; show that message to the user. A search that hits the 15s timeout returns `503`.
 
