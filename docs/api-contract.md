@@ -2034,16 +2034,24 @@ observer's own key, as 128 hex characters. The signed message is one line built 
 fields:
 
 ```text
-corescope-claim/v1|<origin_id>|<poll_url>|<timestamp>|<community>|<accepts_requests>|<request_slots>|<max_slots>|<targets>
+corescope-claim/v2|<origin_id>|<poll_url>|<timestamp>|<community>|<accepts_requests>|<request_slots>|<max_slots>|<poll_key>|<targets>
 ```
 
 - `origin_id` in lowercase hex; `poll_url` and `timestamp` exactly as sent; the two booleans as
   `true` or `false`; the two counts as plain integers.
-- `targets` is each node as `<node_id>:<state>:<misses>:<requested>`, with `node_id` in lowercase
-  hex and `requested` as `1` or `0`, sorted and joined with commas. No nodes gives an empty string.
+- `poll_key` is the claim's `poll_key` in lowercase hex: the public key the observer logs in to
+  repeaters with. The part is empty when the claim has none.
+- `targets` is each node as `<node_id>:<state>:<misses>:<requested>:<key>:<access>`, with `node_id`
+  in lowercase hex, `requested` as `1` or `0`, `key` as `own`, `password` or `shared`, and `access`
+  as `guest`, `read_only` or `read_write`, or empty when the node has none. Sorted and joined with
+  commas. No nodes gives an empty string.
 - Because it is built from fields, a claim that a relay re-encodes or reorders still verifies.
-  Everything else in the claim (`policy_version`, `poll_interval`, each node's `key`, `snr`,
+  Everything else in the claim (`policy_version`, `poll_interval`, each node's `snr`,
   `last_attempt`, `last_ok`, `reply_hops`, `via`) is outside the signature.
+- Poll firmware built before 2026-12-03 signs `corescope-claim/v1`, which has no `<poll_key>` part
+  and ends each target at `<requested>`, so a node's `key` is outside that signature. Beacon
+  accepts that line too, but only for a claim with no `poll_key` and no node `access`. Beacon
+  checks the v2 line from 2.3.5; an older server drops a v2 claim.
 
 From 2.3.1 Beacon checks it, whatever `polling.foreign_claims` is set to:
 
@@ -2051,7 +2059,9 @@ From 2.3.1 Beacon checks it, whatever `polling.foreign_claims` is set to:
 - A claim with `sig` that does not verify is dropped. So is one with only one of the two fields,
   either of them `null`, a `poll_url` that is not a host, a `sig` that is not 128 hex characters, a
   missing `request_slots`, `max_slots` or node `misses`, the same node listed twice, a node
-  `state` that is not 1 to 32 lowercase letters or underscores, or any key named twice or not in plain lowercase.
+  `state` that is not 1 to 32 lowercase letters or underscores, a `poll_key` that is not 64 hex
+  characters, a node `access` that is not one of the three values, a `readings` or `poll_key_sig`
+  field, or any key named twice or not in plain lowercase.
   The state rule keeps the separators out of a field, so the signed line can be read only one way.
 - A signature proves the claim came from the observer and names that server. It does not prove the
   server accepted the observer.
@@ -2172,8 +2182,9 @@ malformed reading (no `node_id`, an unknown `method`, a missing or unreadable `s
 - `rssi` is the signal strength of the repeater's reply at the observer, a whole number in dBm
   (from 2.3.1). Beacon stores it when it is between -200 and 0 and ignores any other value. The
   poller view returns the newest one as `latestReadingRssi`.
-- `requested` is `true` on a reading of a repeater the observer polls on a request, and left out
-  otherwise (poll firmware from 2026-12-01). From 2.3.5 Beacon stores it for a signed reading, as
+- `requested` is `true` on a reading of a repeater the observer polls on a request and `false` on
+  one of its own (poll firmware from 2026-12-03; builds from 2026-12-01 leave it out instead of
+  sending `false`). From 2.3.5 Beacon stores it for a signed reading, as
   requested or not, and the poller view returns the newest one as `latestReadingRequested`. In an
   unsigned message it is ignored.
 
@@ -2184,32 +2195,41 @@ Ed25519 signature made with the observer's own key, as 128 hex characters. A sig
 exactly one reading. The signed message is one line built from the fields:
 
 ```text
-corescope-reading/v1|<v>|<origin_id>|<timestamp>|<node_id>|<method>|<sampled_at>|<battery_mv>|<temperature_c>|<snr>|<rssi>|<reply_hops>|<tag>|<packet_hash>|<lpp>|<stats>|<requested>
+corescope-reading/v2|<v>|<origin_id>|<timestamp>|<node_id>|<method>|<sampled_at>|<battery_mv>|<temperature_c>|<snr>|<rssi>|<reply_hops>|<tag>|<packet_hash>|<lpp>|<stats>|<requested>|<poll_key>|<access>|<key>
 ```
 
-- `origin_id`, `node_id`, `packet_hash` and `lpp` in lowercase hex; `timestamp` and `sampled_at`
+- `origin_id`, `node_id`, `packet_hash`, `lpp` and `poll_key` in lowercase hex; `timestamp` and `sampled_at`
   exactly as sent, in the form `2026-11-13T22:13:20.000000+00:00`.
 - Numbers as plain integers: `temperature_c` and `snr` times 10, the rest as sent.
 - `stats` is each field as `<name>=<value>`, sorted by name and joined with commas, with `last_snr`
   times 100.
-- `requested` is `1` when the reading carries `"requested": true`, which the firmware sets for a
-  repeater it polls on a user's request and leaves out otherwise. The part is then empty, so the
-  line ends in `|`.
+- `requested` is `1` for `"requested": true` (a repeater polled on a user's request) and `0` for
+  `false` (one of the observer's own).
+- `poll_key` is the public key the observer logged in to the repeater with, 64 hex characters.
+  `access` is the role that login was given (`guest`, `read_only` or `read_write`) and `key` what
+  it presented (`own` for the key alone, `password` for a set password). The two come together or
+  not at all: the firmware leaves both out until a login has been answered.
 - A field the reading does not carry is an empty string. `origin`, `plugin` and `source` are
   outside the signature.
-- Poll firmware built before 2026-12-01 signs the line without the final `|<requested>`. Beacon
-  accepts that line too, for a reading with no `requested` field.
+- Poll firmware built from 2026-12-01 to 2026-12-02 signs `corescope-reading/v1`, which ends at
+  `<requested>`, written `1` or empty. Builds before 2026-12-01 sign that line without the final
+  `|<requested>`. Beacon accepts both, but only for a reading with no `poll_key`, `access` or `key`
+  and no `"requested": false`. Beacon checks the v2 line from 2.3.5; an older server drops a v2
+  reading.
 
 From 2.3.1 Beacon checks it:
 
 - A message with no `sig` is unsigned. It is processed without a signature check.
 - A message with `sig` that does not verify is dropped and logged as a warning. So is one with more
   or fewer than one reading, a `sig` that is `null` or not 128 hex characters, a time in another
-  form, a missing or negative `reply_hops`, a `node_id` that is not 64 hex characters, a
+  form, a `reply_hops` that is negative or not a whole number (from 2.3.5 it may be left out, and
+  its part is then empty), a `node_id` that is not 64 hex characters, a
   `packet_hash` that is not 16 hex characters, a whole-number field not written as a plain integer,
   a `temperature_c` or `snr` finer than one decimal, a `last_snr` finer than two, a `stats`
-  field not in the list above, a v1 message with no `battery_mv`, a `requested` that is anything
-  but `true`, a `null` in a signed field, or any key named twice or not in plain lowercase.
+  field not in the list above, a v1 message with no `battery_mv`, a `requested` that is not `true`
+  or `false`, a `poll_key` that is not 64 hex characters, an `access` without a `key` or the other
+  way round, an unknown `access` or `key` value, a top-level `nodes` or `poll_key_sig` field, a
+  `null` in a signed field, or any key named twice or not in plain lowercase.
 
 ---
 
