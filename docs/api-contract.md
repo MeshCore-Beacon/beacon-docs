@@ -480,6 +480,7 @@ seconds.
 ```
 
 - `packets` counts distinct packets, `hearings` the observer reports of them.
+- The search walks back from now in two-hour steps and stops after about 9 s or 5,000 packets. When it stops early, `since` is where the count really starts and a note says how many hours were covered. Older hours are read from disk, so a busy area may not cover a long window on the first call.
 - `areas` is busiest first. `km` is the distance to the median position of the area's observers that heard one, absent when none of them has a position.
 - `directions` has one entry per 8-point compass direction (`N`, `NE`, … `NW`, in that order) in which a placed observer heard a packet: the farthest one. Mobile observers and observers without a position are counted in `packets`, `hearings` and `areas` but never placed.
 - `observers` lists the placed observers, farthest first, at most 100. `farthestKm` is absent when there is none.
