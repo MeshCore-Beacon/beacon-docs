@@ -33,9 +33,11 @@ This page is for an operator who runs Beacon and for someone who owns an observe
    answer (`GET /api/guest-polling/owners`). Until it has a policy it neither polls nor reports.
 3. The observer publishes a claim to the MQTT broker, listing its targets and how its last
    polls went.
-4. Every minute Beacon ranks the observers that claimed each repeater. Observers that Beacon saw
-   hear the repeater's zero-hop adverts come first, by mean SNR and then by number of adverts.
-   This is advert evidence. It counts adverts from the last 7 days (`polling.evidence_window`).
+4. Every minute Beacon ranks the observers that claimed each repeater. It ranks them on advert
+   evidence: the repeater's zero-hop adverts that Beacon saw the observer hear in the last 7 days
+   (`polling.evidence_window`). Observers whose hearings came with an SNR are first, by mean SNR
+   and then by number of adverts. Observers that heard the repeater directly but whose hearings
+   came with no SNR are next (see [Evidence without signal data](#evidence-without-signal-data)).
    Observers without evidence come after, by the signal they claim. One observer is the poller.
    The others are standbys. With `polling.authority: approved` only observers you approved take
    part (see [Trust](#trust)).
@@ -50,9 +52,35 @@ This page is for an operator who runs Beacon and for someone who owns an observe
 Evidence comes before health. An observer with advert evidence always ranks above one without,
 even when it reports misses. Within each group, an observer that reports 3 or more misses in a row
 for a repeater ranks below every healthy one, and a healthy poller keeps the job unless another
-healthy observer with evidence beats it by 3 dB. So a poller that stops getting answers hands over
-to another observer Beacon has heard the repeater through, and takes the job back once it recovers
-and is the stronger signal. An observer without evidence never takes the job from one with it.
+healthy observer with evidence beats it by 3 dB of mean evidence SNR. So a poller that stops
+getting answers hands over to another observer Beacon has heard the repeater through, and takes
+the job back once it recovers and is the stronger signal. An observer without evidence never takes
+the job from one with it. The SNR an observer claims is never used to rank one that has evidence.
+
+### Evidence without signal data
+
+Some MQTT brokers remove `snr` and `rssi` from packets before Beacon receives them. A limited
+(Role 3) account does this, see [Getting packets in](getting-packets-in.md#the-account-beacon-needs).
+Beacon still sees that the observer heard the repeater's advert directly, so the hearing counts as
+advert evidence. It only has no SNR to rank on. A hearing reported with an SNR of 0 and an RSSI of
+0 does not count.
+
+For an observer whose evidence has no SNR:
+
+- It is the poller only when no healthy observer with SNR evidence claims the repeater. Otherwise
+  it stands by.
+- Between two such observers the current poller keeps the job while it is healthy. With no
+  current poller among them, the lower observer key goes first.
+- 3 misses in a row mark it as failing, as for any observer.
+- Its readings are trusted and charted, and it can be handed a
+  [requested repeater](telemetry-requests.md).
+
+Beacon Web and the mobile app show which brokers do this. On the observer view each broker has
+its own line with a dot: red when the observer was not heard through it in 24 hours, yellow with
+an exclamation mark when it strips signal data, green otherwise. When no broker delivers signal
+data, the status icon beside the observer's name turns into the yellow warning too, and the
+Poller view says so. Getting the signal data back is up to the MQTT server's administrator, who
+has to change its setup. For a limited account that means a full one.
 
 ## Foreign observers
 
@@ -248,7 +276,7 @@ polling firmware polls repeaters only.
 
 Only trusted readings are charted. A reading is trusted when its observer was assigned to the
 repeater and Beacon had itself heard the repeater directly through that observer when the reading
-was stored. A foreign observer is never assigned, so its reading is trusted on the advert evidence
+was stored. A direct hearing with no signal data counts. A foreign observer is never assigned, so its reading is trusted on the advert evidence
 alone (and, with `authority: approved`, your approval). Readings from any other observer are kept
 but left out of the charts. To see them, call the API with `include=untrusted`, for example
 `/api/v1/nodes/{nodeId}/telemetry?range=168h&include=untrusted`. The answer also says how many
@@ -288,6 +316,9 @@ Beacon Web and the mobile app. It shows:
 - one row for each repeater: poller, standby or not assigned, the state it reports, its last reply
   with SNR and RSSI, whether that reading was signed, and how many of the repeater's adverts Beacon
   heard through it
+- a warning when no broker delivers the observer's signal data: it can still poll, but is only
+  picked for a repeater when no observer with signal data can hear it (see
+  [Evidence without signal data](#evidence-without-signal-data))
 - for a foreign observer or one with no claim, whether each repeater is its own or requested, taken
   from its last signed reading. Nothing is shown when that reading does not say (unsigned, or
   firmware from before December 2026)
@@ -408,6 +439,13 @@ are then dropped, and the election moves its repeaters to other observers.
   evidence for the pair when the reading was stored. `GET /api/v1/admin/polling/targets` shows
   each observer's rank and evidence. Add `include=untrusted` to the node telemetry request to
   see the readings that were left out.
+- **A closer observer is not picked, or its readings do not show.** Its broker strips signal
+  data, so Beacon has no SNR for its hearings and ranks it behind every healthy observer that has
+  one. On an older server it had no evidence at all, and its readings were left out
+  as untrusted. The observer view marks such a broker with a yellow dot and an exclamation mark,
+  and the Poller view shows a warning. The MQTT server's administrator has to change its setup so
+  signal data is included (for a limited account, a full one). See
+  [Evidence without signal data](#evidence-without-signal-data).
 - **A repeater is never polled after a login.** It answered the device with admin access, so
   the device stopped. Fix the repeater's guest password, then run `poll enable <key>` on the
   device.

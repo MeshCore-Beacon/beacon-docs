@@ -691,6 +691,8 @@ The other side of [Node polling](#node-polling): what an observer that polls say
   },
   "readings24h": 212,
   "foreignReadings24h": 0,
+  "signalMissing": false,
+  "strippingBrokers": [],
   "targets": [
     {
       "nodeId": "3d0a8a8e-1c55-4c0b-9f0e-6a1f0b7f2c11",
@@ -728,6 +730,8 @@ The other side of [Node polling](#node-polling): what an observer that polls say
 | `claim.slots` | `max` is the most repeaters this observer holds: the claim's `max_slots`, or 8 when its firmware does not report one (always 8 before 2.3.1). `used` is how many the claim lists, split into `own` (set up by the observer's owner) and `requested`. `free` is how many more requested repeaters Beacon could hand it now: the free seats the claim reported, never more than `max` minus `used`, less any seats Beacon has handed out that the claim does not list yet. It is `0` when the claim is not live or does not accept requests. `used` plus `free` can be less than `max`. |
 | `readings24h` | Readings Beacon received from this observer in the last 24 hours, trusted or not. |
 | `foreignReadings24h` | How many of those were stored as foreign. An observer that sends readings and no claim, as one in the firmware's local mode does, has these and a `null` `claim`. From 2.3.1. |
+| `signalMissing` | True when at least one broker delivered received packets from this observer in the last 24 hours and every such broker strips signal data (see `stripsSignal` under [Observers](#observers)). The observer can still poll, but ranks behind every healthy observer with SNR evidence. An older server leaves the field out; read that as `false`. |
+| `strippingBrokers` | The names of the brokers that strip this observer's signal data, as in the observer's `brokers`. An empty array when there are none. An older server leaves the field out. |
 | `targets` with a `null` `claim` | From 2.3.3. An observer with no claim that sent foreign readings in the last 24 hours (a local poller, `isLocalPoller` on its node) lists the repeaters those readings were for, newest reading first, at most 32. Each has only `publicKey`, `nodeId`, `name` and the latest reading fields, with `role` `unassigned`. Before 2.3.3 the array is empty. |
 | `targets` | One entry for each repeater in the claim. Assigned ones first in rank order, then the rest; within a tie by name, with unnamed ones last. An empty array when there are none. |
 
@@ -743,7 +747,7 @@ Each target:
 | `misses` | Failed polls in a row. |
 | `lastAttempt`, `lastOk` | Epoch ms, or `null` when never. |
 | `claimedSnr` | The SNR the observer reports for the repeater, or `null`. |
-| `evidenceSnr`, `evidenceCount` | Zero-hop adverts of the repeater that Beacon saw through this observer within `polling.evidence_window` (7 days by default) before the last election: their mean SNR and how many. `null` and `0` for an unassigned repeater or one with no such adverts. |
+| `evidenceSnr`, `evidenceCount` | Zero-hop adverts of the repeater that Beacon saw through this observer within `polling.evidence_window` (7 days by default) before the last election: their mean SNR and how many. A hearing with no signal data counts in `evidenceCount` and adds nothing to the mean, so `evidenceCount` above `0` with a `null` `evidenceSnr` means heard directly, no signal data. A hearing reported with SNR 0 and RSSI 0 is not counted. `null` and `0` for an unassigned repeater or one with no such adverts. An older server counted only hearings with an SNR. |
 | `latestReadingAt` | `sampledAt` of the newest reading this observer delivered for the repeater, trusted or not. `null` when it has delivered none. |
 | `latestReadingRssi` | How strongly the observer heard the repeater's reply for that reading, in dBm. `null` when there is no reading or its firmware does not report it. From 2.3.1. |
 | `latestReadingSigned` | `true` when that reading carried the observer's signature and it checked out (see [Reading signature](#reading-signature)). From 2.3.1. |
@@ -843,6 +847,13 @@ edges spanning more than 180 degrees are rejected.
 An observer's `brokers` are the brokers it was seen on in the last 30 days, and the `broker` filter
 of `/observers` and `/observers/directory` matches only within those 30 days (both from 2.3.1; an older
 server applies no time limit). Take the filter's values from `GET /brokers/sources`.
+
+Each `brokers` item is `{ name, lastSeenAt, lastPacketAt, stripsSignal }`. The two times are epoch
+ms, and `lastPacketAt` is `0` when no packet came through that broker. `stripsSignal` is `true`
+when received packets from this observer came through that broker in the last 24 hours and none
+carried signal data (`snr`, `rssi`). An older server leaves `stripsSignal` out; read that as
+`false`. An observer behind such a broker still counts as hearing a repeater directly, see
+[Evidence without signal data](repeater-polling.md#evidence-without-signal-data).
 
 `/observers` pages by each observer's last-seen time, which the summary does not include.
 `nextCursor` is that time for the last row and is present whenever `hasMore` is true (a server
@@ -2066,7 +2077,8 @@ not retained, and refreshes it about every 30 minutes. Each claim replaces the p
   with an unknown state is still accepted.
 - `misses` is the count of failed polls in a row. At 3 or more the observer ranks as failing,
   below healthy observers with the same kind of evidence. An observer with advert evidence ranks
-  above one without, failing or not.
+  above one without, failing or not. One whose evidence has no SNR polls only when no healthy
+  observer with SNR evidence claims the repeater.
 - `accepts_requests` says the observer takes requested repeaters, and `request_slots` is how many
   free seats it has (clamped to the observer's limit). A node entry with `"requested": true` is one the observer was
   given by a request. A report of `admin_stop` or `login_failed` for a requested repeater counts only

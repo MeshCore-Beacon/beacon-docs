@@ -41,6 +41,11 @@ The broker defines three subscriber roles:
 | 2, full | All public topics, nothing stripped | **This is the one Beacon needs.** |
 | 3, limited | Public topics with `snr`, `rssi`, `score`, `stats`, `model` and `firmware_version` removed | Not enough: Beacon stores SNR and RSSI per observation. |
 
+Signal data also decides who polls a repeater. An observer whose packets only arrive without
+`snr` and `rssi` can still poll, but [repeater polling](repeater-polling.md#evidence-without-signal-data)
+picks it only when no observer with signal data hears the repeater. The observer view marks a
+broker that strips signal data with a yellow dot and an exclamation mark.
+
 Ask the broker operator for a Role 2 subscriber username and password. Put them in
 `MQTT_BROKER_1_USERNAME` and `MQTT_BROKER_1_PASSWORD` (and `_2_` for a second broker), and the
 broker's WebSocket endpoint in `MQTT_BROKER_1_URL`, for example `wss://mqtt1.example.com:443`.
