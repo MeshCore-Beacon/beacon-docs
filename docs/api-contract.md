@@ -641,7 +641,8 @@ Who polls this node right now. A `400` for a `nodeId` that is not a UUID and a `
 {
   "polled": true,
   "latestReadingAt": 1794702630000,
-  "poller": { "observerId": "8f0c6a52-0d56-4a47-9c36-3e8f1c2f4b11", "name": "HOWL V4.2" },
+  "poller": { "observerId": "8f0c6a52-0d56-4a47-9c36-3e8f1c2f4b11", "name": "HOWL V4.2",
+              "pollKey": "22fc2977...", "pollKeyVerified": true, "access": "guest", "keyMode": "own" },
   "standbys": [ { "observerId": "5b1d0f1e-7c3a-4d0e-8a56-9f2b6c1d7a20", "name": "Ridge West", "rank": 1 } ],
   "foreign": [ { "observerId": "0c9e2f6b-1d34-4b7e-9a11-6f3d2c8b5e40", "name": "Lakeside", "pollHost": "other.example.org",
                  "signed": true, "claimed": true, "local": false, "latestReadingAt": 1794702000000 } ]
@@ -652,8 +653,12 @@ Who polls this node right now. A `400` for a `nodeId` that is not a UUID and a `
 |---|---|
 | `polled` | True when Beacon has ever stored a reading for this node, trusted or not. Same meaning as in the telemetry answer. |
 | `latestReadingAt` | Time of the newest trusted reading, epoch ms. `null` when there is none, even if untrusted readings exist. |
-| `poller` | The observer ranked first: `observerId` and `name`. `null` when nobody is assigned. |
-| `standbys` | The other assigned observers, in rank order, each with `observerId`, `name` and `rank` (1, 2, ...). An empty array when there are none. The poller has no `rank` field. |
+| `poller` | The observer ranked first: `observerId` and `name`, plus the key and access fields below when known. `null` when nobody is assigned. |
+| `poller.pollKey` | The key the poller logs in to the node with, 64 lowercase hex characters. It is the key a repeater's admin grants access to (`setperm <pollKey> 1`). Omitted when the poller has named none. From 2.3.5. |
+| `poller.pollKeyVerified` | `true` once the poller proved it holds that key with a [key binding](#polling-key-binding). Omitted when `false`: the key is then only what the poller's signed readings name, so do not offer it for a grant. From 2.3.5. |
+| `poller.access` | What the node's last answered login gave the poller's key: `guest`, `read_only` or `read_write`. Taken from the newest signed reading that said; a reading that leaves it out keeps the last one known. Omitted when no reading with the current key said. From 2.3.5. |
+| `poller.keyMode` | `own` when that login used the key alone, `password` when it sent a password. Omitted with `access`. From 2.3.5. |
+| `standbys` | The other assigned observers, in rank order, each with `observerId`, `name` and `rank` (1, 2, ...). An empty array when there are none. The poller has no `rank` field. Standbys never carry the key and access fields. |
 | `foreign` | [Foreign observers](#foreign-observers) that check the node: a live foreign claim names it, or one delivered a reading of it in the last 24 hours. Ordered by name. They are never the poller or a standby. An empty array when there are none, which is always the case with `polling.foreign_claims: off`. From 2.3.1. |
 
 Each `foreign` entry:
@@ -732,6 +737,8 @@ The other side of [Node polling](#node-polling): what an observer that polls say
 | `foreignReadings24h` | How many of those were stored as foreign. An observer that sends readings and no claim, as one in the firmware's local mode does, has these and a `null` `claim`. From 2.3.1. |
 | `signalMissing` | True when at least one broker delivered received packets from this observer in the last 24 hours and every such broker strips signal data (see `stripsSignal` under [Observers](#observers)). The observer can still poll, but for a repeater it heard without signal data it ranks behind every healthy observer with SNR evidence. An older server leaves the field out; read that as `false`. |
 | `strippingBrokers` | The names of the brokers that strip this observer's signal data, as in the observer's `brokers`. An empty array when there are none. An older server leaves the field out. |
+| `pollKey` | The key the observer polls with, 64 lowercase hex characters: what a repeater's admin grants access to. Omitted when it has named none. From 2.3.5. |
+| `pollKeyVerified` | `true` once the observer proved it holds that key with a [key binding](#polling-key-binding). Omitted when `false`. From 2.3.5. |
 | `targets` with a `null` `claim` | From 2.3.3. An observer with no claim that sent foreign readings in the last 24 hours (a local poller, `isLocalPoller` on its node) lists the repeaters those readings were for, newest reading first, at most 32. Each has only `publicKey`, `nodeId`, `name` and the latest reading fields, with `role` `unassigned`. Before 2.3.3 the array is empty. |
 | `targets` | One entry for each repeater in the claim. Assigned ones first in rank order, then the rest; within a tie by name, with unnamed ones last. An empty array when there are none. |
 
@@ -752,6 +759,8 @@ Each target:
 | `latestReadingRssi` | How strongly the observer heard the repeater's reply for that reading, in dBm. `null` when there is no reading or its firmware does not report it. From 2.3.1. |
 | `latestReadingSigned` | `true` when that reading carried the observer's signature and it checked out (see [Reading signature](#reading-signature)). From 2.3.1. |
 | `latestReadingRequested` | What that reading, when signed, says of the repeater: `true` when the observer polled it on a request, `false` when it is the observer's own. `null` when the reading does not say: there is none, it is unsigned, or its firmware is older than the flag (poll builds before 2026-12-01). Unlike `requested` it is also set for a foreign observer and for one with no claim. From 2.3.5; an older server leaves the field out. |
+| `access` | What the repeater's last answered login gave the observer's key: `guest`, `read_only` or `read_write`, from the newest signed reading that said. Omitted when no reading with the observer's current key said. From 2.3.5. |
+| `keyMode` | `own` when that login used the key alone, `password` when it sent a password. Omitted with `access`. From 2.3.5. |
 
 #### MeshMapper repeater details
 
@@ -2315,6 +2324,47 @@ From 2.3.1 Beacon checks it:
   or `false`, a `poll_key` that is not 64 hex characters, an `access` without a `key` or the other
   way round, an unknown `access` or `key` value, a top-level `nodes` or `poll_key_sig` field, a
   `null` in a signed field, or any key named twice or not in plain lowercase.
+
+From 2.3.5 Beacon keeps the `poll_key` of a stored signed reading as the observer's polling key, and
+its `access` and `key` as what that repeater gave the key. A reading that names another key replaces
+the stored one only when its `sampled_at` is newer, and the new key starts unverified. A reading
+without `access` keeps the last one known.
+
+### Polling key binding
+
+The firmware proves it holds its polling key with a retained message on
+`meshcore/<IATA>/<PUBKEY>/pollkey`:
+
+```json
+{
+  "v": 1,
+  "origin": "Bench",
+  "origin_id": "2152F8D1...",
+  "timestamp": "2026-11-13T22:13:20.000000+00:00",
+  "plugin": "meshcore.observer_fw",
+  "poll_key": "22fc2977...",
+  "poll_key_sig": "<128 hex>",
+  "sig": "<128 hex>"
+}
+```
+
+Both signatures are Ed25519 over the same line, `sig` made with the observer's own key and
+`poll_key_sig` with the polling key:
+
+```text
+corescope-poll-key/v1|<origin_id>|<poll_key>|<timestamp>
+```
+
+with both keys in lowercase hex and `timestamp` exactly as sent. From 2.3.5 Beacon reads it:
+
+- Both signatures must verify, `v` must be `1`, the keys 64 hex characters, the signatures 128, and
+  the topic's key must be `origin_id`. Anything else is dropped and logged as a warning, as is a
+  message with a `readings` or `nodes` field or a key named twice.
+- The message is retained, so it may be any age. One dated more than 300 seconds ahead of the
+  server's clock is ignored.
+- The newest binding per observer wins. It marks the key verified (`pollKeyVerified`), and an older
+  binding replayed later does not bring an earlier key back.
+- A blocked observer's binding is ignored, and so is every binding with polling off.
 
 ---
 
