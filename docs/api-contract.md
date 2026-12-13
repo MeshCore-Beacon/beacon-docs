@@ -1,6 +1,6 @@
 # Beacon: API Contract
 
-The Go server exposes one REST API namespace under `/api/v1/` and one WebSocket endpoint at `/ws`. React (web) and Flutter (mobile) consume identical endpoints. All JSON is camelCase. Times are Unix epoch milliseconds as integers (e.g. `1747668456000`), bytes are hex strings, UUIDs are stringified. The one exception is [Firmware polling](#firmware-polling): four routes outside `/api/v1` that use snake_case and RFC 3339 times.
+The Go server exposes one REST API namespace under `/api/v1/` and one WebSocket endpoint at `/ws`. React (web) and Flutter (mobile) consume identical endpoints. Client JSON is camelCase. Times are Unix epoch milliseconds as integers (e.g. `1747668456000`), bytes are hex strings, UUIDs are stringified. The [firmware polling](#firmware-polling) routes outside `/api/v1` and the [advanced statistics export](#advanced-statistics-export) use snake_case and RFC 3339 times.
 
 **Why epoch ms:** smaller on the wire, no timezone or parser ambiguity, no string parsing in hot paths (chart axes, sorts, comparisons), and matches the units MeshCore uses internally (uint32 Unix seconds in adverts and traces). JS `new Date(ms)` and Dart `DateTime.fromMillisecondsSinceEpoch(ms)` consume it natively.
 
@@ -12,7 +12,7 @@ This document describes the contract and the parts that need explaining. Every r
 
 ## Auth
 
-Everything under `/api/v1/` is public and read-only, except the `/api/v1/admin/` subtree and, when [user accounts](accounts.md) are on, the `/api/v1/auth` and `/api/v1/me` routes (see [User accounts](#user-accounts)).
+Everything under `/api/v1/` is public and read-only, except the `/api/v1/admin/` and `/api/v1/advanced/` subtrees and, when [user accounts](accounts.md) are on, the `/api/v1/auth` and `/api/v1/me` routes (see [User accounts](#user-accounts)).
 
 Admin routes need the operator key, set as `auth.api_key` in `config.yaml` or `BEACON_API_KEY` in the environment (the variable wins when set, even if empty). A key shorter than 16 characters or with whitespace inside it stops startup.
 
@@ -25,6 +25,34 @@ Authorization: Bearer <key>
 - Admin responses carry `Cache-Control: no-store`.
 
 Send the key only over HTTPS.
+
+## Advanced statistics export
+
+The optional server-to-server reader under `/api/v1/advanced` uses schema 1. It requires `analytics.advanced.enabled`, `analytics.advanced.export` and one dedicated bearer credential from `BEACON_STATISTICS_KEY`. Use a random value of at least 32 characters distinct from the admin key. The endpoints are absent without a valid configuration. Keep the key on the importing server. Requests use the ordinary REST rate limiter.
+
+| GET | Result |
+|---|---|
+| `/capabilities` | Installation, definition, UTC, retention, expiry cursor, rule IDs, family dimensions, first and last sealed ends, counts, change filters and inline page support |
+| `/changes?after=0` | Up to 100 current revisions in increasing cursor order, followed by `next_cursor` |
+| `/changes?family=paths&basis=hearing&inline=true&after=0` | Filtered manifest and optional complete single-page revisions. Request gzip with `Accept-Encoding` |
+| `/batches/{cursor}?page=0` | One immutable page of up to 200 aggregate rows |
+
+Pin the installation and definition. Persist a separate exclusive cursor per combination of `family` and `basis`, including the unfiltered stream. A filter takes one value from capabilities. Use both `from` and `until` to reconcile batch ends in a half-open UTC range up to seven days. Page each range independently. A cursor below `expired_through` requires reconciliation. An expired or superseded page returns 410. Discard incomplete pages for that revision and refresh the manifest.
+
+Check `inline_pages` and `change_filters` in capabilities first. Join manifest `inline_pages` by cursor, fetching absent pages normally. Inline pages are limited to 64 KiB each and 2 MiB total in database JSON text. Verify the revision, row count, page count and checksum before advancing. SHA-256 covers the concatenation of lowercase hexadecimal SHA-256 digests of PostgreSQL JSONB row text in C sort order. Replace a batch atomically by installation, definition, family, start, end, basis and region. A sealed empty replacement clears earlier data. An unsealed hour is unavailable.
+
+| Sample | Interpretation |
+|---|---|
+| `core`, `capture`, `telemetry` | Hourly hearing counts and measured `airtime_ms`, capture depth and observer coverage. With packets on, payload type -1 is unknown. Missing or mismatched historical timing is null. A status-topic assignment applies only to its own sampled hour. Moving and unknown observers have no single site. |
+| `geography`, `load` | 24 h and 48 h first-heard cohorts with a five-minute observation tail. `cohort_depth` splits world and hearing receptions by type, route, validity, hops and hash width. |
+| `paths` | 24 h plus ten minutes. Site sizes, advert reach, relay counts, quality and cost percentiles use only locally visible paths. One sender plus the per-packet union of visible relay identifiers estimates transmissions. Multiply by mean valid measured reception milliseconds and divide by 1,000 for estimated seconds. Select one grouping level. |
+| `comparison` | 48 h plus ten minutes. Use `comparison_load` for received airtime denominators. Classified costs use named rules. Discovery includes every application. Separate observed sides, collisions, timed tags and measured versus inferred requests. |
+| `traffic`, `pairs`, `candidates`, `timing` | 68 h channel and span rows, 65 h worldwide and assigned leaders, seven days of candidate adverts, 72 h timing with two hours of lookback. Prefix counts cannot establish authorship. |
+| `modes`, `direct`, `adverts` | 69 h route mix, 48 h prior direct matches and 168 h advertiser aggregates. |
+
+A daily window ends at UTC midnight. `observations_until` is the exclusive reception cutoff. A true `regional` marker identifies the expanded exporter. Older retained revisions can lack those measures. World, hearing, assigned and inferred origin are distinct bases. An empty hearing or assigned region means unknown. Sum disjoint hearing receptions, including unknowns, for the same cohort. Packet counts, distinct observers, relay estimates and quantiles overlap across sites.
+
+Keep existing settings during the upgrade. An operator changing a rule also changes the definition. Drain and archive the old stream before a coordinated switch. The reader exposes only the active definition.
 
 ## Rate limiting
 
