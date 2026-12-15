@@ -89,9 +89,10 @@ Every limit is 1 to 100000; anything else stops startup.
 
 Each request to `/mcp` costs one from the budget, and so does every lookup it leads to. A simple
 tool call is one request and one lookup, so it costs two; a node health check reads four things and
-costs five. One call may make at most 8 lookups, run for 25 seconds and return 96 KB; past any of
-those it fails with a message that says how to ask for less. Lists return 20 rows by default and 50
-at most.
+costs five. One call may make at most 8 lookups, run for 25 seconds and return 96 KB. Past any
+of those limits it fails with a message that says how to ask for less. Most lists return 20 rows
+by default and 50 at most. The area tool lists up to 1,000 IATAs and 1,000 regions and tells
+you when it has left some out.
 
 Requests carrying an `Origin` header (browsers) are accepted only from the server's own host, the
 web app's host and `allowed_origins`; others get `403`. Requests without one are not affected.
@@ -128,10 +129,11 @@ must let a response stay open for longer than `max_duration`.
 
 ## What assistants get
 
-- **38 tools**, all read-only. They cover areas, nodes, observers, polling and telemetry, network
-  statistics and rankings, comparisons of two areas, nodes or observers, packets, channels and
-  messages, routes and traces, the relays that carry traffic between two areas, brokers and scopes. Two generic tools
-  list and call any of the 55 public read operations for the rare question the others do not cover.
+- **40 read-only tools** cover areas, nodes, observers, polling, telemetry, network statistics,
+  rankings, packets, channels, messages, routes, traces, brokers and scopes. You can compare two
+  areas, nodes or observers, find the relays carrying traffic between areas, trace
+  [crossings](api-contract.md#crossings) and check [repeater reach](api-contract.md#node-reach).
+  Two of the tools let you list and call any of the 57 public read operations.
 - **Resources** for single nodes, observers, packets, channels, traces, regions and IATA areas,
   under `beacon://` URIs.
 - **11 prompts** for common tasks such as diagnosing a node or reporting on an area.

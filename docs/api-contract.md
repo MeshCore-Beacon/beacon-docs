@@ -1287,7 +1287,7 @@ Public, no key. Counts against the normal rate limit and is sent with `Cache-Con
 
 ```json
 {
-  "minAppVersion": "2.3.4", "minWebVersion": "2.3.4", "serverVersion": "2.3.4",
+  "minAppVersion": "2.3.4", "minWebVersion": "2.3.4", "serverVersion": "2.3.5",
   "features": { "polling": true, "accounts": "off", "registration": false, "telemetryRequests": false, "alerts": false, "alertChannels": { "email": false, "push": false }, "atlasTelemetry": true, "sensors": true, "atlasPoller": true, "atlas7d": true, "mapTelemetry": true, "appDeviceLabel": true },
   "display": { "temperatureUnit": "c", "distanceUnit": "metric" },
   "limits": { "atlas": 20 }

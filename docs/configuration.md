@@ -29,6 +29,7 @@ to open).
 | `BEACON_API_KEY` | unset | Bearer key for `/api/v1/admin/*`. When set, even to an empty string, it replaces `auth.api_key` from the config file. See [Admin API key](#admin-api-key). |
 | `MESHMAPPER_API_KEY` | unset | Regional or grouped-region key for enabled MeshMapper imports. When set, even to an empty string, it replaces `meshmapper.api_key`. Missing keys leave imports unconfigured while Beacon keeps running. See [MeshMapper API key](#meshmapper-api-key). |
 | `BEACON_MCP_KEYS` | unset | Keys for the [MCP endpoint](mcp.md) in private mode, as `name:key` pairs separated by commas. Adds to `mcp.keys`; a name already in the file takes the key from here. See [MCP endpoint](#mcp-endpoint). |
+| `BEACON_STATISTICS_KEY` | unset | Dedicated bearer key for the [advanced statistics export](#advanced-statistics). Without it the export routes stay off. |
 | `BEACON_SECRET_KEY` | unset | 32 random bytes in base64. Seals the guest passwords of [telemetry requests](telemetry-requests.md). See [BEACON_SECRET_KEY](#beacon_secret_key). |
 | `BEACON_PUSH_SECRET` | unset | The Push secret from registering the server with the push server. Required when `alerts.push.enabled` is true; has no YAML key. See [Alerts](alerts.md#push). |
 | `BEACON_SMTP_PASSWORD` | unset | Password for `mail.username`. Read only when `accounts.mode` is `local`; it has no YAML key. See [User accounts](#user-accounts). |
@@ -63,7 +64,7 @@ These are read by `docker-compose.yml` and Caddy. The server reads `DOMAIN` and 
 | Variable | Used by | What it does |
 |---|---|---|
 | `DOMAIN` | Caddy and the server, both deployments | The public hostname Caddy serves and requests a certificate for. |
-| `WEB_DOMAIN` | Caddy and the server, type 2 server host only | The web frontend's hostname. Anything that is not `/api/*`, `/ws` or `/.well-known/beacon-push` is redirected there. |
+| `WEB_DOMAIN` | Caddy and the server, type 2 server host only | The web frontend's hostname. The supplied proxy redirects requests there except for `/api/*`, `/ws`, `/mcp` and `/.well-known/beacon-push`. |
 | `BEACON_WEB_IMAGE` | type 2 web host | The image to run, for example `ghcr.io/meshcore-beacon/beacon-web:2.3`. Keep its `X.Y` equal to the server's. |
 | `POSTGRES_PASSWORD` | the `db` service | Set in `docker-compose.yml`, not `.env`. It must match the password inside `POSTGRES_DSN`. |
 
@@ -99,7 +100,7 @@ which ones to read.
 | `backup` | Turns on the admin backup download. Off by default. | You want [Backup and export](backup-export.md). |
 | `packets` | How long packets, observations and channel messages are kept. Default 7 days. | Disk is tight, or you want more history. |
 | `analytics` | How long hourly stats rollups are kept. Default 90 days. They outlive raw packets. | You want longer stats windows. |
-| `analytics.advanced` | Optional [advanced statistics](api-contract.md#advanced-statistics-export). Collection and export default off. | You need sealed aggregates for another service. |
+| `analytics.advanced` | Optional [advanced statistics](#advanced-statistics). Collection and export default off. | You need sealed aggregates for another service. |
 | `presence` | How observer and packet last-seen timestamps are batched before writing. | Rarely. |
 | `routes` | How long known routes are kept, with a shorter window for routes seen only a few times, and `reconfirm_rows_per_hour`: how many routes an hour are rechecked for a departed or now-ambiguous hop (default `81000`, run in 5-minute slices; `0` or omitted means the default). | Rarely. |
 | `websocket` | Connections per client, upgrade attempts per minute, the live-event send budget per connection, which other sites may open `/ws`, and `require_origin`: whether a client with no `Origin` needs a ticket from `/api/v1/ws-ticket` (off by default; BEACON Mobile sends one from 2.1.1, which the built-in minimum app version already covers). | The web app is served from a different host than the API, real clients keep getting `lagged` notices from the send budget, or scripts with no `Origin` read the live feed. |
@@ -560,6 +561,51 @@ characters or with whitespace in it, a key or a name used twice, a name with oth
 count outside 1 to 100000, a duration outside its range, an origin with a path, and a
 `BEACON_MCP_KEYS` entry that is not `name:key`. A key written in `config.yaml` is copied into
 [backups](backup-export.md) with the rest of the file, so prefer the environment variable.
+
+## Advanced statistics
+
+Leave `analytics.advanced.enabled` off unless another service needs the extra statistics.
+The ordinary stats pages work without them. To collect hourly summaries and advertiser totals
+locally, add `advanced` to the existing `analytics` block in `config.yaml` and restart the server.
+
+```yaml
+analytics:
+  advanced:
+    enabled: true
+    export: false
+```
+
+The worker keeps results in PostgreSQL. Allow space for staging tables, temporary files and
+WAL. Start with the defaults and watch the logs for `advanced statistics backlog` before
+adding packet analysis. The settings below are under `analytics.advanced`.
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | Collect advanced statistics. |
+| `retention` | `720h` | Keep completed batches for 1 to 8,784 hours. |
+| `staging` | `96h` | Keep temporary inputs for 1 to 744 hours. |
+| `jobs_per_pass` | `6` | Attempt 1 to 120 jobs per pass. |
+| `budget` | `5m` | Time shared by the jobs in one pass, from `1s` to `1h`. |
+| `packets` | `false` | Stage packet and hearing data for regional, load and traffic reports. Requires at least `80h` each for `staging` and `retention`. |
+| `paths`, `requests`, `comparisons` | `false` each | Add path analysis, request timing or traffic comparisons. Each requires `packets: true`. |
+| `missing_request_ms` | `0` | Estimated airtime for a missing discovery request in comparisons, up to 60,000 ms. Zero omits the estimate. |
+| `rules` | `[]` | Classify decoded channel messages by channel ID and case-sensitive literal prefix. The first match wins. |
+| `export` | `false` | Make completed batches available to an authenticated reader. Requires collection and a separate key. |
+| `public_labels` | `false` | Include public advertiser names and candidate lists in the results. |
+
+A rule looks like `{id: station, channel_id: 7, prefix: "station/"}`. Use up to 16 rules,
+each with a unique ID of 1 to 40 ASCII letters, digits, hyphens or underscores, a positive local
+channel ID and a nonblank prefix of at most 64 bytes.
+
+For [export](api-contract.md#advanced-statistics-export), set `export: true` and put
+`BEACON_STATISTICS_KEY` in the server's `.env`. Generate a separate value with
+`openssl rand -hex 32`. Use at least 32 characters with no spaces, tabs, line breaks or commas.
+If the key is missing, invalid or the same as the admin key, the export routes stay off.
+Recreate the app container with `docker compose up -d --force-recreate app` after editing
+`.env`. Send the key only over HTTPS and keep it out of browser settings.
+
+To stop collection and export, set `enabled: false` and restart. Cleanup continues for
+previously collected data. Keep the retention settings in place until that data expires.
 
 ## Display units
 

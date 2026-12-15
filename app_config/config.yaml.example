@@ -324,6 +324,21 @@ packets:
 # longest window /stats/series and the other historical stats endpoints accept.
 analytics:
   rollup_retention: 2160h   # 90 days
+  # Optional statistics for another service. Collection and export are off by default.
+  advanced:
+    enabled: false
+    retention: 720h         # completed batches
+    staging: 96h            # temporary inputs
+    jobs_per_pass: 6
+    budget: 5m
+    packets: false          # requires at least 80h of retention and staging
+    paths: false            # paths, requests and comparisons each require packets
+    requests: false
+    comparisons: false
+    missing_request_ms: 0
+    rules: []
+    export: false           # also needs a separate BEACON_STATISTICS_KEY in .env
+    public_labels: false    # include advertiser names and candidate lists
 
 # Presence write coalescing: observer last_seen and packet last_heard_at bumps are
 # batched in memory and flushed on an interval. An unclean shutdown loses at most

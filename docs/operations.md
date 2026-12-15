@@ -230,12 +230,35 @@ If you run the [daily plan check](#turning-on-the-daily-check), also confirm its
 before and after the deploy. Maintainers run the plan checks before every server release; see
 [Before a release](#before-a-release).
 
-The migration notes in the rest of this section cover `004` to `061`, which 2.1.0 runs when
-you upgrade from 2.0.x; skip them if you already run 2.1 or later. Migrations `062` to `097`
-(the releases after 2.1.0, up to 2.3.4; there is no `088`) need no pre-build. Almost all of them
-create tables or add columns and take seconds. The one index built on a large existing table is `086`, on `packets`; see
-[Upgrading to 2.3.0](upgrading.md#upgrading-to-230-from-220). The steps for each release are in
-[Upgrading](upgrading.md).
+For [2.3.5](upgrading.md#upgrading-to-235-from-234), consider building the first-hop index
+before the upgrade. Migrations `062` to `097` (through 2.3.4, with no `088`) need no pre-build.
+Of those, `086` builds an index on a large existing table, `packets`. See
+[Upgrading to 2.3.0](upgrading.md#upgrading-to-230-from-220). The notes on migrations `004`
+through `061` apply only if you are upgrading from 2.0.x.
+
+### Pre-building the first-hop index
+
+Migration `099` scans `packet_observations` to build the index used for repeater reach. To
+shorten the startup pause on a large server, run the checks above and build the index off-peak
+on 2.3.4. Use `psql` as the table owner. Run the following statement on its own in autocommit
+mode. It allows writes during the build but adds disk and CPU load.
+
+```sql
+CREATE INDEX CONCURRENTLY idx_observations_first_hop ON packet_observations
+  (date_bin('1 hour', heard_at, TIMESTAMPTZ '2000-01-01 00:00:00+00'), substring(path_bytes from 1 for hash_size))
+  WHERE hop_count >= 1 AND path_bytes IS NOT NULL AND payload_type IS DISTINCT FROM 9;
+```
+
+Check that the result is `t | t` before upgrading.
+
+```sql
+SELECT indisvalid, indisready FROM pg_index
+WHERE indexrelid = 'idx_observations_first_hop'::regclass;
+```
+
+Use the exact name and definition above. The migration accepts a valid index by name alone.
+If the build was interrupted and left an invalid index, the server drops and rebuilds it at
+startup. Leave the migration record to the server.
 
 ### How startup migrations wait for locks
 
