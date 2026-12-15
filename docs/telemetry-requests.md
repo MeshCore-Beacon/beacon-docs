@@ -79,11 +79,14 @@ password going out within a minute, and blocking the observer is faster still.
    Beacon looks at observers that have a live claim naming it, or that have a free seat for it. An
    observer takes the job only when all of these hold:
    - its claim says `accepts_requests` and has a free `request_slots` seat;
-   - Beacon holds advert evidence that this observer hears the repeater directly;
+   - Beacon holds advert evidence that this observer hears the repeater directly. A direct
+     hearing whose broker removed the signal data counts, see
+     [Evidence without signal data](repeater-polling.md#evidence-without-signal-data);
    - the observer is not blocked, has no admin stop for the repeater, and, when
      `request_observers` is `approved`, is approved;
    - the repeater is not in `admin_stop` or `not_direct` state for it.
-3. Observers are ranked as for any polled repeater. At most one poller and two standbys are chosen.
+3. Observers are ranked as for any polled repeater, so one with SNR evidence goes ahead of one
+   whose hearings have no SNR. At most one poller and two standbys are chosen.
    Seats are reserved in request age order: when two repeaters compete for the same observer's
    seats, the repeater with the older request keeps its seat and the younger one loses it, even if
    the younger one is elected first (equal ages go by repeater key). Every election that touches

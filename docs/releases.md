@@ -6,9 +6,9 @@ From 2.0.0, beacon-server and beacon-web share the same major and minor version.
 move on their own: server 2.3.3 shipped with web 2.3.2. Keep both on the same `X.Y`. BEACON
 Mobile follows the same rule; see [BEACON Mobile](#beacon-mobile).
 
-A server release can raise the oldest Beacon Web and BEACON Mobile versions it accepts, as 2.3.4
-does. Its entry in [Upgrading](upgrading.md) says so; upgrade the web container with the server
-then. The current minimums are `minWebVersion` and `minAppVersion` at `GET /api/v1/info`.
+Server 2.3.5 keeps the minimum Beacon Web and BEACON Mobile versions at 2.3.4. Check
+`minWebVersion` and `minAppVersion` at `GET /api/v1/info` for the minimums on your server.
+When a release raises either minimum, follow its instructions in [Upgrading](upgrading.md).
 
 The `/api/v1` in request paths is the API contract version. It does not change with releases;
 see the [API contract](api-contract.md#versioning).
@@ -17,6 +17,8 @@ see the [API contract](api-contract.md#versioning).
 
 Both images live on GitHub Container Registry and are public, so no `docker login` is needed:
 `ghcr.io/meshcore-beacon/beacon-server` and `ghcr.io/meshcore-beacon/beacon-web`.
+From 2.3.5, both images support `linux/amd64` and `linux/arm64`. Docker selects the build
+for the host from the same image tag.
 
 | Event | Tags published |
 |---|---|
@@ -25,7 +27,7 @@ Both images live on GitHub Container Registry and are public, so no `docker logi
 | tag `vX.Y.Z` | `X.Y.Z`, `X.Y`, `sha-<short>` |
 
 `latest` is the newest release on `main`. To decide for yourself when to upgrade, pin both
-images to the same release line (`:2.3`) or an exact release (`:2.3.4`). `dev` follows the
+images to the same release line (`:2.3`) or an exact release (`:2.3.5`). `dev` follows the
 development branch and can break between pushes. Prerelease tags (`v2.1.0-rc1`) get `2.1.0-rc1`
 but not `2.1`.
 

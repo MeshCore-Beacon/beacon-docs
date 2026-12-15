@@ -1,6 +1,6 @@
 # Beacon: API Contract
 
-The Go server exposes one REST API namespace under `/api/v1/` and one WebSocket endpoint at `/ws`. React (web) and Flutter (mobile) consume identical endpoints. All JSON is camelCase. Times are Unix epoch milliseconds as integers (e.g. `1747668456000`), bytes are hex strings, UUIDs are stringified. The one exception is [Firmware polling](#firmware-polling): four routes outside `/api/v1` that use snake_case and RFC 3339 times.
+The Go server exposes one REST API namespace under `/api/v1/` and one WebSocket endpoint at `/ws`. React (web) and Flutter (mobile) consume identical endpoints. Client JSON is camelCase. Times are Unix epoch milliseconds as integers (e.g. `1747668456000`), bytes are hex strings, UUIDs are stringified. The [firmware polling](#firmware-polling) routes outside `/api/v1` and the [advanced statistics export](#advanced-statistics-export) use snake_case and RFC 3339 times.
 
 **Why epoch ms:** smaller on the wire, no timezone or parser ambiguity, no string parsing in hot paths (chart axes, sorts, comparisons), and matches the units MeshCore uses internally (uint32 Unix seconds in adverts and traces). JS `new Date(ms)` and Dart `DateTime.fromMillisecondsSinceEpoch(ms)` consume it natively.
 
@@ -12,7 +12,7 @@ This document describes the contract and the parts that need explaining. Every r
 
 ## Auth
 
-Everything under `/api/v1/` is public and read-only, except the `/api/v1/admin/` subtree and, when [user accounts](accounts.md) are on, the `/api/v1/auth` and `/api/v1/me` routes (see [User accounts](#user-accounts)).
+Everything under `/api/v1/` is public and read-only, except the `/api/v1/admin/` and `/api/v1/advanced/` subtrees and, when [user accounts](accounts.md) are on, the `/api/v1/auth` and `/api/v1/me` routes (see [User accounts](#user-accounts)).
 
 Admin routes need the operator key, set as `auth.api_key` in `config.yaml` or `BEACON_API_KEY` in the environment (the variable wins when set, even if empty). A key shorter than 16 characters or with whitespace inside it stops startup.
 
@@ -25,6 +25,34 @@ Authorization: Bearer <key>
 - Admin responses carry `Cache-Control: no-store`.
 
 Send the key only over HTTPS.
+
+## Advanced statistics export
+
+The optional server-to-server reader under `/api/v1/advanced` uses schema 1. It requires `analytics.advanced.enabled`, `analytics.advanced.export` and one dedicated bearer credential from `BEACON_STATISTICS_KEY`. Use a random value of at least 32 characters distinct from the admin key. The endpoints are absent without a valid configuration. Keep the key on the importing server. Requests use the ordinary REST rate limiter.
+
+| GET | Result |
+|---|---|
+| `/capabilities` | Installation, definition, UTC, retention, expiry cursor, rule IDs, family dimensions, first and last sealed ends, counts, change filters and inline page support |
+| `/changes?after=0` | Up to 100 current revisions in increasing cursor order, followed by `next_cursor` |
+| `/changes?family=paths&basis=hearing&inline=true&after=0` | Filtered manifest and optional complete single-page revisions. Request gzip with `Accept-Encoding` |
+| `/batches/{cursor}?page=0` | One immutable page of up to 200 aggregate rows |
+
+Pin the installation and definition. Persist a separate exclusive cursor per combination of `family` and `basis`, including the unfiltered stream. A filter takes one value from capabilities. Use both `from` and `until` to reconcile batch ends in a half-open UTC range up to seven days. Page each range independently. A cursor below `expired_through` requires reconciliation. An expired or superseded page returns 410. Discard incomplete pages for that revision and refresh the manifest.
+
+Check `inline_pages` and `change_filters` in capabilities first. Join manifest `inline_pages` by cursor, fetching absent pages normally. Inline pages are limited to 64 KiB each and 2 MiB total in database JSON text. Verify the revision, row count, page count and checksum before advancing. SHA-256 covers the concatenation of lowercase hexadecimal SHA-256 digests of PostgreSQL JSONB row text in C sort order. Replace a batch atomically by installation, definition, family, start, end, basis and region. A sealed empty replacement clears earlier data. An unsealed hour is unavailable.
+
+| Sample | Interpretation |
+|---|---|
+| `core`, `capture`, `telemetry` | Hourly hearing counts and measured `airtime_ms`, capture depth and observer coverage. With packets on, payload type -1 is unknown. Missing or mismatched historical timing is null. A status-topic assignment applies only to its own sampled hour. Moving and unknown observers have no single site. |
+| `geography`, `load` | 24 h and 48 h first-heard cohorts with a five-minute observation tail. `cohort_depth` splits world and hearing receptions by type, route, validity, hops and hash width. |
+| `paths` | 24 h plus ten minutes. Site sizes, advert reach, relay counts, quality and cost percentiles use only locally visible paths. One sender plus the per-packet union of visible relay identifiers estimates transmissions. Multiply by mean valid measured reception milliseconds and divide by 1,000 for estimated seconds. Select one grouping level. |
+| `comparison` | 48 h plus ten minutes. Use `comparison_load` for received airtime denominators. Classified costs use named rules. Discovery includes every application. Separate observed sides, collisions, timed tags and measured versus inferred requests. |
+| `traffic`, `pairs`, `candidates`, `timing` | 68 h channel and span rows, 65 h worldwide and assigned leaders, seven days of candidate adverts, 72 h timing with two hours of lookback. Prefix counts cannot establish authorship. |
+| `modes`, `direct`, `adverts` | 69 h route mix, 48 h prior direct matches and 168 h advertiser aggregates. |
+
+A daily window ends at UTC midnight. `observations_until` is the exclusive reception cutoff. A true `regional` marker identifies the expanded exporter. Older retained revisions can lack those measures. World, hearing, assigned and inferred origin are distinct bases. An empty hearing or assigned region means unknown. Sum disjoint hearing receptions, including unknowns, for the same cohort. Packet counts, distinct observers, relay estimates and quantiles overlap across sites.
+
+Keep existing settings during the upgrade. An operator changing a rule also changes the definition. Drain and archive the old stream before a coordinated switch. The reader exposes only the active definition.
 
 ## Rate limiting
 
@@ -71,14 +99,14 @@ Each request falls in one family and one class:
 | `/packets`, `/packets/backfill` | otherwise (including `hashPrefix`) | `packets_global` | list |
 | `/packets/{hash}` | | `packet_detail` | entity |
 | `/routes` | | `routes` | list |
-| `/routes/cross`, `/routes/search` | | `routes` | aggregation |
+| `/routes/carriers`, `/routes/cross`, `/routes/crossings`, `/routes/search` | | `routes` | aggregation |
 | `/routes/{iata}/{pathKey}/observations` | | `routes` | entity |
 | `/channels/{id}/messages`, `/messages`, `/messages/backfill` | | `channel_messages` | list |
 | `/stats/*` | | `stats` | aggregation |
 | `/channels`, `/nodes`, `/observers`, `/traces`, `/nodes/{id}/observations`, `/observers/{id}/adverts` | | `other` | list |
 | `/observers/directory` | region set | `other` | list |
 | `/observers/directory` | otherwise | `other` | aggregation |
-| `/observers/{id}/activity`, `/nodes/{id}/activity` | | `other` | aggregation |
+| `/observers/{id}/activity`, `/nodes/{id}/activity`, `/nodes/{id}/reach` | | `other` | aggregation |
 | `/observers/{id}`, `/observers/{id}/telemetry`, `/nodes/{id}`, `/nodes/{id}/neighbors`, `/channels/{id}`, `/traces/{tag}` | | `other` | entity |
 | everything else (`/iatas*`, `/regions*`, `/scopes*`, `/info`, `/ws-ticket`, `/brokers`, unknown paths) | | `other` | entity |
 
@@ -104,6 +132,30 @@ Retry-After: 30
 ```
 
 Retry after `Retry-After`. A first fill can take minutes, so a client that gives up after a few retries should let the user retry later.
+
+## MCP
+
+A server with `mcp.enabled` also answers the [Model Context Protocol](https://modelcontextprotocol.io)
+at `/mcp` (outside `/api/v1`), for AI assistants. It is a second, read-only way into the public
+`GET` routes on this page and adds no data: each tool, resource and prompt is answered by the same
+handlers, so filters, limits and error meanings are the ones described here. Account, admin and
+ticket routes are not reachable through it.
+
+- Transport: Streamable HTTP, one `POST` endpoint, no sessions. `GET` answers `405`. Off: `404`.
+- Auth: none in public mode. In private mode `Authorization: Bearer <key>`; missing or wrong is
+  `401` with code `unauthorized` and `WWW-Authenticate: Bearer`.
+- Limits are its own, not the REST rate limit: `429` with code `rate_limited` and `Retry-After`
+  when a client is over `mcp.requests_per_minute`.
+- A browser request from an origin that is not allowed gets `403` with code `forbidden_origin`.
+- Tool results are JSON with `status` (`ok`, `not_found`, `ambiguous` or `error`), `summary`,
+  `scope`, `data`, `page`, `candidates`, `links`, `notes` and `error`. Unlike REST, times in the
+  default `concise` detail level are ISO 8601 UTC; `detail: "detailed"` returns the REST fields
+  unchanged, with epoch-millisecond times.
+- Tool errors carry one of `INVALID_ARGUMENT`, `NOT_FOUND`, `DEADLINE_EXCEEDED`,
+  `RESPONSE_TOO_LARGE`, `RESOURCE_EXHAUSTED`, `UNAVAILABLE` or `INTERNAL`.
+
+Setup, modes and the full list of limits are in [MCP endpoint](mcp.md). The tool list is not part
+of this contract: clients read it from the server, and it can change between releases.
 
 ## Versioning
 
@@ -361,6 +413,7 @@ Adverts with a bad signature are not decoded and have no `parsedPayload`.
 | `GET /nodes/{nodeId}/observations` | Page of observations of packets the node originated, ordered by the packet's first heard time, newest first, then by packet, then by observation ID descending. Observation IDs do not descend across the whole list, and an old packet heard again recently keeps its original place. Cursor is the last item's observation ID; a cursor whose observation no longer exists returns an empty page with `hasMore` false, not an error. |
 | `GET /nodes/{nodeId}/activity?range=24h` | Hourly totals of those observations, with signal averages. See [Node activity](#node-activity). |
 | `GET /nodes/{nodeId}/neighbors` | Plain array of neighbours: `{ id, name, publicKey, nodeType, nodeTypeName, lat, lng, iata, observationCount, firstSeen, lastSeen, snr }`. |
+| `GET /nodes/{nodeId}/reach[?hours=][&maxHops=]` | Where flood packets whose first hop is the node were heard, and after how many hops. See [Node reach](#node-reach). |
 | `GET /nodes/{nodeId}/telemetry?range=168h&interval=6h` | Repeater readings of a polled node, bucketed for charts. See [Node telemetry](#node-telemetry). |
 | `GET /nodes/telemetry/latest` | The newest battery and temperature of every polled node, for map labels. See [Latest node telemetry](#latest-node-telemetry). |
 | `GET /nodes/{nodeId}/polling` | Which observer polls the node and when it last got a trusted reading. See [Node polling](#node-polling). |
@@ -433,6 +486,36 @@ seconds.
   [observer activity](#observers): `rolledUntil` is omitted before the first rollup, and when
   `rawFrom` is later than `rolledUntil` (or `rolledUntil` is missing), the hours between are
   uncovered, not quiet.
+
+#### Node reach
+
+`GET /nodes/{nodeId}/reach` answers "how far do packets that go through this repeater get". It counts flood packets whose **first hop** is the node: the first hash on a heard path is the node's own, at a hash size where no other relay within 300 km shares that hash. Packets are found through observers in areas within 300 km of the node, then followed everywhere they were heard with that first hop. Hops are counted from the sender, so the node itself is hop 1. Params: `hours` 1-72 (default 24), `maxHops` 1-63 (optional: only count hearings at up to that many hops).
+
+```jsonc
+{
+  "node": { "id": "…", "name": "Powerline Trail", "lat": 47.6, "lon": -122.3, "type": "repeater" },
+  "since": 1796325538000, "until": 1796411938000,   // epoch ms
+  "maxHops": 3,                // only when asked for
+  "hashSizesUsed": [2, 3],     // bytes; paths at other sizes are not counted
+  "packets": 412, "hearings": 1930,
+  "farthestKm": 181.4,
+  "hopHistogram": [{ "hops": 1, "packets": 400, "hearings": 900 }],
+  "areas": [{ "iata": "SEA", "packets": 410, "minHops": 1, "medianHops": 2, "km": 4.2 }],
+  "directions": [{ "direction": "SE", "observer": { "id": "…", "name": "…", "iata": "YKM", "lat": 46.6, "lon": -120.5, "km": 181.4, "minHops": 4, "packets": 31 } }],
+  "observers": [{ "id": "…", "name": "…", "iata": "YKM", "lat": 46.6, "lon": -120.5, "km": 181.4, "minHops": 4, "packets": 31 }],
+  "notes": ["…"]
+}
+```
+
+- `packets` counts distinct packets, `hearings` the observer reports of them.
+- The window starts on the hour, so `since` can be up to an hour earlier than `hours` ago. At most the newest 5,000 packets are read; when that cap is hit a note says so.
+- `areas` is busiest first. `km` is the distance to the median position of the area's observers that heard one, absent when none of them has a position.
+- `directions` has one entry per 8-point compass direction (`N`, `NE`, … `NW`, in that order) in which a placed observer heard a packet: the farthest one. Mobile observers and observers without a position are counted in `packets`, `hearings` and `areas` but never placed.
+- `observers` lists the placed observers, farthest first, at most 100. `farthestKm` is absent when there is none.
+- `hashSizesUsed` empty means another relay near the node shares its hash at every size: nothing is counted and a note says so.
+- It shows where such packets were heard, not everything the node can reach. Distances are straight lines to observers.
+
+`404` for an unknown node. `422` when the node has no position, or when there is too much traffic to read. `503` when the 20 s limit runs out.
 
 #### Node telemetry
 
@@ -586,7 +669,8 @@ Who polls this node right now. A `400` for a `nodeId` that is not a UUID and a `
 {
   "polled": true,
   "latestReadingAt": 1794702630000,
-  "poller": { "observerId": "8f0c6a52-0d56-4a47-9c36-3e8f1c2f4b11", "name": "HOWL V4.2" },
+  "poller": { "observerId": "8f0c6a52-0d56-4a47-9c36-3e8f1c2f4b11", "name": "HOWL V4.2",
+              "pollKey": "22fc2977...", "pollKeyVerified": true, "access": "guest", "keyMode": "own" },
   "standbys": [ { "observerId": "5b1d0f1e-7c3a-4d0e-8a56-9f2b6c1d7a20", "name": "Ridge West", "rank": 1 } ],
   "foreign": [ { "observerId": "0c9e2f6b-1d34-4b7e-9a11-6f3d2c8b5e40", "name": "Lakeside", "pollHost": "other.example.org",
                  "signed": true, "claimed": true, "local": false, "latestReadingAt": 1794702000000 } ]
@@ -597,8 +681,12 @@ Who polls this node right now. A `400` for a `nodeId` that is not a UUID and a `
 |---|---|
 | `polled` | True when Beacon has ever stored a reading for this node, trusted or not. Same meaning as in the telemetry answer. |
 | `latestReadingAt` | Time of the newest trusted reading, epoch ms. `null` when there is none, even if untrusted readings exist. |
-| `poller` | The observer ranked first: `observerId` and `name`. `null` when nobody is assigned. |
-| `standbys` | The other assigned observers, in rank order, each with `observerId`, `name` and `rank` (1, 2, ...). An empty array when there are none. The poller has no `rank` field. |
+| `poller` | The observer ranked first: `observerId` and `name`, plus the key and access fields below when known. `null` when nobody is assigned. |
+| `poller.pollKey` | The key the poller logs in to the node with, 64 lowercase hex characters. It is the key a repeater's admin grants access to (`setperm <pollKey> 1`). Omitted when the poller has named none. From 2.3.5. |
+| `poller.pollKeyVerified` | `true` once the poller proved it holds that key with a [key binding](#polling-key-binding). Omitted when `false`: the key is then only what the poller's signed readings name, so do not offer it for a grant. From 2.3.5. |
+| `poller.access` | What the node's last answered login gave the poller's key: `guest`, `read_only` or `read_write`. Taken from the newest signed reading that said; a reading that leaves it out keeps the last one known. Omitted when no reading with the current key said. From 2.3.5. |
+| `poller.keyMode` | `own` when that login used the key alone, `password` when it sent a password. Omitted with `access`. From 2.3.5. |
+| `standbys` | The other assigned observers, in rank order, each with `observerId`, `name` and `rank` (1, 2, ...). An empty array when there are none. The poller has no `rank` field. Standbys never carry the key and access fields. |
 | `foreign` | [Foreign observers](#foreign-observers) that check the node: a live foreign claim names it, or one delivered a reading of it in the last 24 hours. Ordered by name. They are never the poller or a standby. An empty array when there are none, which is always the case with `polling.foreign_claims: off`. From 2.3.1. |
 
 Each `foreign` entry:
@@ -636,6 +724,8 @@ The other side of [Node polling](#node-polling): what an observer that polls say
   },
   "readings24h": 212,
   "foreignReadings24h": 0,
+  "signalMissing": false,
+  "strippingBrokers": [],
   "targets": [
     {
       "nodeId": "3d0a8a8e-1c55-4c0b-9f0e-6a1f0b7f2c11",
@@ -653,7 +743,8 @@ The other side of [Node polling](#node-polling): what an observer that polls say
       "evidenceCount": 14,
       "latestReadingAt": 1795799000000,
       "latestReadingRssi": -87,
-      "latestReadingSigned": true
+      "latestReadingSigned": true,
+      "latestReadingRequested": false
     }
   ]
 }
@@ -672,6 +763,10 @@ The other side of [Node polling](#node-polling): what an observer that polls say
 | `claim.slots` | `max` is the most repeaters this observer holds: the claim's `max_slots`, or 8 when its firmware does not report one (always 8 before 2.3.1). `used` is how many the claim lists, split into `own` (set up by the observer's owner) and `requested`. `free` is how many more requested repeaters Beacon could hand it now: the free seats the claim reported, never more than `max` minus `used`, less any seats Beacon has handed out that the claim does not list yet. It is `0` when the claim is not live or does not accept requests. `used` plus `free` can be less than `max`. |
 | `readings24h` | Readings Beacon received from this observer in the last 24 hours, trusted or not. |
 | `foreignReadings24h` | How many of those were stored as foreign. An observer that sends readings and no claim, as one in the firmware's local mode does, has these and a `null` `claim`. From 2.3.1. |
+| `signalMissing` | True when at least one broker delivered received packets from this observer in the last 24 hours and every such broker strips signal data (see `stripsSignal` under [Observers](#observers)). The observer can still poll, but for a repeater it heard without signal data it ranks behind every healthy observer with SNR evidence. An older server leaves the field out; read that as `false`. |
+| `strippingBrokers` | The names of the brokers that strip this observer's signal data, as in the observer's `brokers`. An empty array when there are none. An older server leaves the field out. |
+| `pollKey` | The key the observer polls with, 64 lowercase hex characters: what a repeater's admin grants access to. Omitted when it has named none. From 2.3.5. |
+| `pollKeyVerified` | `true` once the observer proved it holds that key with a [key binding](#polling-key-binding). Omitted when `false`. From 2.3.5. |
 | `targets` with a `null` `claim` | From 2.3.3. An observer with no claim that sent foreign readings in the last 24 hours (a local poller, `isLocalPoller` on its node) lists the repeaters those readings were for, newest reading first, at most 32. Each has only `publicKey`, `nodeId`, `name` and the latest reading fields, with `role` `unassigned`. Before 2.3.3 the array is empty. |
 | `targets` | One entry for each repeater in the claim. Assigned ones first in rank order, then the rest; within a tie by name, with unnamed ones last. An empty array when there are none. |
 
@@ -687,10 +782,13 @@ Each target:
 | `misses` | Failed polls in a row. |
 | `lastAttempt`, `lastOk` | Epoch ms, or `null` when never. |
 | `claimedSnr` | The SNR the observer reports for the repeater, or `null`. |
-| `evidenceSnr`, `evidenceCount` | Zero-hop adverts of the repeater that Beacon saw through this observer within `polling.evidence_window` (7 days by default) before the last election: their mean SNR and how many. `null` and `0` for an unassigned repeater or one with no such adverts. |
+| `evidenceSnr`, `evidenceCount` | Zero-hop adverts of the repeater that Beacon saw through this observer within `polling.evidence_window` (7 days by default) before the last election: their mean SNR and how many. A hearing with no signal data counts in `evidenceCount` and adds nothing to the mean, so `evidenceCount` above `0` with a `null` `evidenceSnr` means heard directly, no signal data. A hearing reported with SNR 0 and RSSI 0 is not counted. `null` and `0` for an unassigned repeater or one with no such adverts. An older server counted only hearings with an SNR. |
 | `latestReadingAt` | `sampledAt` of the newest reading this observer delivered for the repeater, trusted or not. `null` when it has delivered none. |
 | `latestReadingRssi` | How strongly the observer heard the repeater's reply for that reading, in dBm. `null` when there is no reading or its firmware does not report it. From 2.3.1. |
 | `latestReadingSigned` | `true` when that reading carried the observer's signature and it checked out (see [Reading signature](#reading-signature)). From 2.3.1. |
+| `latestReadingRequested` | What that reading, when signed, says of the repeater: `true` when the observer polled it on a request, `false` when it is the observer's own. `null` when the reading does not say: there is none, it is unsigned, or its firmware is older than the flag (poll builds before 2026-12-01). Unlike `requested` it is also set for a foreign observer and for one with no claim. From 2.3.5; an older server leaves the field out. |
+| `access` | What the repeater's last answered login gave the observer's key: `guest`, `read_only` or `read_write`, from the newest signed reading that said. Omitted when no reading with the observer's current key said. From 2.3.5. |
+| `keyMode` | `own` when that login used the key alone, `password` when it sent a password. Omitted with `access`. From 2.3.5. |
 
 #### MeshMapper repeater details
 
@@ -713,7 +811,19 @@ when Beacon last fetched the list. Text is admin-entered on MeshMapper, so escap
     { "scope": "yow", "observedAt": 1791200000000, "observedPackets": 37, "proof": "multibyte", "reportedAt": 1791100000000 }
   ],
   "scopesCheckedAt": 1791100000000,
-  "defaultScope": { "name": "yow", "state": "named", "updatedAt": 1791230000000, "source": "advert" }
+  "defaultScope": { "name": "yow", "state": "named", "updatedAt": 1791230000000, "source": "advert" },
+  "range": {
+    "computedAt": 1791229200000,
+    "disc": {
+      "n": 412, "newest": 1791225600000,
+      "p50Km": 3.7, "p80Km": 9.2, "p95Km": 21.4, "maxKm": 55,
+      "bySnr": {
+        "strong": { "n": 120, "p50Km": 1.1, "p80Km": 2.4 },
+        "weak": { "n": 122, "p50Km": 8.8, "p80Km": 17.5 }
+      }
+    },
+    "firstHop": { "n": 2310, "newest": 1791225000000, "p50Km": 4.4, "p80Km": 11, "p95Km": 26, "maxKm": 61 }
+  }
 }
 ```
 
@@ -724,6 +834,15 @@ when Beacon last fetched the list. Text is admin-entered on MeshMapper, so escap
   `observedAt`/`observedPackets` (seen forwarding), `reportedAt` (an observer asked it) and
   `uploadedAt` (a wardriver's app asked it) are omitted for sources that never confirmed it.
   `scopesCheckedAt` present with empty `scopes` means it answered with none.
+- `range` is how far away the repeater was measured hearing mobiles, from MeshMapper's wardriving
+  samples. It is omitted when MeshMapper has not measured the repeater, and each block inside it
+  is omitted on its own. `disc` comes from zero-hop discovery pings, `firstHop` from wardriving
+  pings whose first hop was this repeater. `n` is the number of samples; `p50Km`, `p80Km`, `p95Km`
+  and `maxKm` are the distance from the repeater to the mobile at those percentiles, always in
+  kilometres. `bySnr` (on `disc` only) splits the samples by the signal the repeater measured into
+  `strong`, `medium` and `weak`; a band without enough samples is omitted. Beacon drops a block
+  whose figures are missing, negative, out of order or over 1000 km. Clients show distances in the
+  instance's `display.distanceUnit`.
 - `defaultScope.state` is `named`, `unknown` (it sets one MeshMapper can't name yet) or
   `none`; `name` is only sent when `named`; `source` is `advert` or `reported`. This is
   MeshMapper's view; the top-level `defaultScope` is what Beacon matched from adverts.
@@ -765,6 +884,13 @@ edges spanning more than 180 degrees are rejected.
 An observer's `brokers` are the brokers it was seen on in the last 30 days, and the `broker` filter
 of `/observers` and `/observers/directory` matches only within those 30 days (both from 2.3.1; an older
 server applies no time limit). Take the filter's values from `GET /brokers/sources`.
+
+Each `brokers` item is `{ name, lastSeenAt, lastPacketAt, stripsSignal }`. The two times are epoch
+ms, and `lastPacketAt` is `0` when no packet came through that broker. `stripsSignal` is `true`
+when received packets from this observer came through that broker in the last 24 hours and none
+carried signal data (`snr`, `rssi`). An older server leaves `stripsSignal` out; read that as
+`false`. An observer behind such a broker still counts as hearing a repeater directly, see
+[Evidence without signal data](repeater-polling.md#evidence-without-signal-data).
 
 `/observers` pages by each observer's last-seen time, which the summary does not include.
 `nextCursor` is that time for the last row and is present whenever `hasMore` is true (a server
@@ -924,6 +1050,8 @@ Known routes are fully resolved multi-hop paths distilled from packet history.
 | `GET /routes` | Plain array, newest `lastSeen` first. Params: `iatas` (comma list, at most 100), `iata`, `hopCount`, `cursor` (last item's `lastSeen`, epoch ms), `cursorId` (last item's `id`), `limit` (default 50, larger values clamp to 200). A `hopCount` or `cursor` that is not a number is a `400`. With neither `iatas` nor `iata`, every IATA. |
 | `GET /routes/search?from=&to=[&iatas=]` | Routes within one IATA between two node hash prefixes. `from`, `to` required (hex, 1–4 bytes; widths may differ). `iatas` optional: comma list, at most 100, omitted = every IATA; the single `iata` is still accepted. At most 500 results, ordered by the hop count of the whole stored route, shortest first, then newest `lastSeen`. `hops` is trimmed to source…destination and `hopCount` = `hops.length`, so the returned `hopCount` values are not always ascending. |
 | `GET /routes/cross?fromHash=&toHash=[&iatas=]` | Routes that cross from one IATA into another. `fromHash`, `toHash` required. `iatas` optional: 2–100 codes, omitted = every IATA. The legacy `fromIata`+`toIata` pair is still accepted, but not together with `iatas`. At most 500 results, sorted by `totalHops`, then `crossHop.lastSeen` newest first. |
+| `GET /routes/carriers?fromIata=&toIata=[&hours=][&limit=]` | Relays that carried traffic from one side to the other, busiest first. `fromIata` and `toIata` each take 1-10 codes separated by commas and must not overlap. `hours` 1-72 (default 24), `limit` 1-30 (default 15). `400` when an area has no position and no located observer. |
+| `GET /routes/crossings?sideA=&sideB=[&hours=]` | Repeaters and steps on the paths of flood packets heard on both sides, in both directions. `sideA` and `sideB` each take 1-20 three-character codes separated by commas and must not overlap. `hours` 1-72 (default 24). `422` when the packets were heard too widely to read. See [Crossings](#crossings). |
 | `GET /routes/{iata}/{pathKey}/observations` | Retained reports that match a saved route exactly. `pathKey` comes from a route response. Window: `range` (default `24h`, max `720h`) or `since`+`until` (max 30 days); `pageCursor` for the next page; `limit` default 50. The cursor keeps the hash size and path bytes the first page matched, so later pages follow the same path even if the route's stored prefixes change. `404` when the IATA and `pathKey` name no saved route; `400` for a bad window, limit or cursor. A lookup past the statement limit answers `503` + `Retry-After` ([Cost guards](#cost-guards)). |
 
 To page `/routes`, send the last item's `lastSeen` as `cursor` and its `id` as `cursorId`. Routes share a millisecond often (one batch of upserts), and `cursorId` returns the ones that didn't fit on the previous page. `cursor` alone still works but can skip those ties. `cursorId` must be a positive integer and requires `cursor`; otherwise `400`.
@@ -950,6 +1078,55 @@ The single `iata` is matched exactly as sent, so lowercase matches nothing. An `
 ```
 
 `/routes/cross` returns `[{ sourceSegment, crossHop, targetSegment, totalHops }]`, where the segments are hop arrays as above and `crossHop` is `{ fromNode, toNode, fromIata, toIata, lastSeen }`. `sourceSegment` runs from the source node to the boundary node and `targetSegment` from its neighbor across the boundary to the destination node; `fromNode`/`toNode` are that boundary pair (the last and first hops of the segments). `totalHops` is the two segment lengths combined.
+
+`/routes/carriers` returns one object: `{ fromIatas, toIatas, hours, packets, senders, medianHops, truncated?, carriers }`. It is built from flood adverts, because their sender is known: the adverts whose sender's position is nearer to a `from` area than to any `to` area, and that an observer in a `to` area heard. `packets` and `senders` count those adverts and their senders, `medianHops` is their usual path length, and `truncated` is set when only the newest 5,000 adverts or 60,000 paths of the window were read. Each carrier is `{ hashes, packets, share, match, node?, candidates?, pathPosition }`:
+
+- `hashes`: the path hashes counted for it, in hex. `packets` is the adverts with it on a path and `share` that count over `packets` of the answer (0-1).
+- `match`: `exact` when one relay has the hash; `likely` when only one relay within 300 km of the areas has it, or a longer hash on the same paths names it; `ambiguous` when several could be it. `node` is `{ id, name, latitude?, longitude? }` for the first two, `candidates` lists up to five such objects for the third.
+- `pathPosition`: where it usually sits on the path, 0 next to the sender and 1 next to the observer.
+
+It shows what carried traffic in the window, not what would work if a relay failed. For the other direction, swap the two sides.
+
+#### Crossings
+
+`/routes/crossings` answers "which repeaters carry flood traffic between these two groups of areas", for example across a mountain range. Unlike `/routes/carriers` it reads every flood packet, not only adverts, and both directions at once.
+
+Method, in the order it is applied:
+
+1. A packet crosses when at least one area on each side heard it in the window. The newest 2,000 are read.
+2. Its starting side is the side that heard it with the fewest hops. Equal counts are `unclearDirection` and are not read further.
+3. Only the paths recorded on the far side are walked. A hop is matched to a node only when its hash names exactly one node known in the areas of either side. Shared hashes are left out, never guessed. Nodes more than 300 km from every area are not candidates.
+4. An area sits at the median position of its own observers (mobile ones are skipped). A node's side is the side of the nearest area.
+5. A bridge is two matched hops in a row, the first on the starting side and the second on the far side. Only the first such step on a path counts, and an unmatched hop breaks the chain.
+6. Every count is per packet, so one widely heard packet does not dominate.
+
+```jsonc
+{
+  "sideA": ["PAE", "SEA"], "sideB": ["YKM"],
+  "since": 1796325538000, "until": 1796411938000,   // epoch ms
+  "crossingPackets": 2000, "aToB": 1100, "bToA": 700, "unclearDirection": 200,
+  "pathsRead": 5200, "hopsRead": 21000, "hopsMatched": 7100, "hopsMatchedShare": 0.338,
+  "packetsWithMatchedPaths": 1500, "packetsWithCrossingStepSeen": 606,
+  "crossingPoints": [{ "id": "…", "name": "Stacker Repeater", "lat": 46.9, "lon": -120.9, "type": "repeater",
+                       "role": "first hop on the far side", "packets": 284, "share": 0.469 }],
+  "lastHopsBeforeCrossing": [{ "id": "…", "name": "…", "packets": 250, "share": 0.413 }],
+  "bridges": [{ "from": { "id": "…", "name": "…" }, "to": { "id": "…", "name": "…" }, "km": 61.2, "packets": 240, "share": 0.396 }],
+  "repeaters": [{ "id": "…", "name": "…", "side": "A", "packets": 900, "share": 0.6 }],
+  "shareOf": { "crossingPoints": "packetsWithCrossingStepSeen", "bridges": "packetsWithCrossingStepSeen", "repeaters": "packetsWithMatchedPaths" },
+  "map": { "nodes": [{ "id": "…", "name": "…", "lat": 46.9, "lon": -120.9, "side": "B", "packets": 300, "crossings": 284, "label": 1 }],
+           "links": [{ "from": "…", "to": "…", "packets": 240, "crossing": true }] },
+  "notes": ["…"]
+}
+```
+
+- The funnel runs `crossingPackets` → `packetsWithMatchedPaths` (at least one hop matched) → `packetsWithCrossingStepSeen` (a bridge was seen). `hopsMatchedShare` is often about a third, so the answer shows the paths that could be seen, not all traffic.
+- `crossingPoints` are the first hops on the far side, `lastHopsBeforeCrossing` the hops just before them. Each list holds at most 12 rows, busiest first; ties sort by name. `share` is 0-1 of the count `shareOf` names for that list (`lastHopsBeforeCrossing` uses the same count as `crossingPoints`).
+- A place has `lat`, `lon` (4 decimals) and `type` only when known. `side` is `A`, `B` or `unknown`. `km` is present when both ends have a position.
+- `map` is absent when no link can be drawn. It holds at most 45 links between adjacent matched hops with both directions merged, crossing steps first (at most 15), and the nodes on them. `label` 1-12 numbers the nodes, crossing points first. Links are straight lines between hops, not radio paths.
+- `notes` always starts with the method and a reminder that a repeater on most paths is where traffic went, not proof that it is essential. Further notes say when only the newest packets were read, or when one side has no placed observer (then no bridges are worked out, and the repeater counts still stand).
+- Node names are written by mesh users. Show them as data.
+
+`400` for bad input. `422` with `too much traffic to read in one call; use fewer hours or fewer areas` when even the newest 200 packets have more than 300,000 reports. `503` when the 20 s limit runs out.
 
 Both searches return `400` for bad input, and also `hash matches too many areas; use a longer hash or fewer iatas` when a short hash resolves in too many IATAs; show that message to the user. A search that hits the 15s timeout returns `503`.
 
@@ -1092,7 +1269,10 @@ A list item:
 }
 ```
 
-`pathHashes` and `snrValues` come from the most complete observation. The detail is
+`pathHashes` and `snrValues` come from the observation with the most reached hops.
+`pathHashes` lists the requested hops. Each SNR value, including zero, confirms one
+leading hop on that path. The overview shows that prefix, up to the shorter of the
+two arrays. Packet detail keeps the full requested path. The detail response is
 `{ traceTag, packets }`, one entry per packet: `{ packetHash, routeType, routeTypeName, scope, firstHeardAt,
 lastHeardAt, rawPath, resolvedRoute }`. `rawPath` is `[{ hash, snr }]` as received; `resolvedRoute` uses the
 resolved hop shape from packet detail.
@@ -1107,7 +1287,7 @@ Public, no key. Counts against the normal rate limit and is sent with `Cache-Con
 
 ```json
 {
-  "minAppVersion": "2.3.4", "minWebVersion": "2.3.4", "serverVersion": "2.3.4",
+  "minAppVersion": "2.3.4", "minWebVersion": "2.3.4", "serverVersion": "2.3.5",
   "features": { "polling": true, "accounts": "off", "registration": false, "telemetryRequests": false, "alerts": false, "alertChannels": { "email": false, "push": false }, "atlasTelemetry": true, "sensors": true, "atlasPoller": true, "atlas7d": true, "mapTelemetry": true, "appDeviceLabel": true },
   "display": { "temperatureUnit": "c", "distanceUnit": "metric" },
   "limits": { "atlas": 20 }
@@ -1196,7 +1376,7 @@ All under `/api/v1/admin/`, bearer key required (see [Auth](#auth)).
 | `GET /admin/accounts`, `POST /admin/accounts` | List or create operator account records (name only; not logins). |
 | `GET /admin/accounts/{id}`, `DELETE /admin/accounts/{id}` | Fetch or deactivate one. |
 | `GET /admin/polling` | Repeater polling settings: `paused`, `pausedUntil` (epoch ms or `null`), `configPaused`, `excludedNodes` (64 hex each), `configExcludedNodes`, `authority`, `evidenceWindowSeconds` and `observers`, each `{publicKey, blocked, approved, note}`. `paused` is the stored pause and reads `false` once `pausedUntil` has passed; `configPaused` is `polling.paused` from config, which pauses every observer whatever the stored state says. `configExcludedNodes` is `polling.excluded_nodes`; the policy excludes the union of both lists. `authority` is `polling.authority`, `evidence` or `approved`. `evidenceWindowSeconds` is `polling.evidence_window`. `noPasswordBlocked` is a list of repeater keys (64 hex) that gave admin access to a blank login, and `adminStops` lists `{targetPublicKey, observerPublicKey, reportedAt}`. `503` unless `polling.enabled` is true and the server is not read-only. |
-| `GET /admin/polling/targets` | Who polls what. `{targets: [...]}`, at most 500 repeaters with a live claim or an assignment, newest claim first. Each is `{publicKey, latestTrustedReading, latestReading, candidates}`; the two times are epoch ms or `null`, `latestTrustedReading` follows the same rule as `latest_ts` in [Owners](#owners) and `latestReading` counts every observer. Each candidate is `{observerPublicKey, rank, evidenceSnr, evidenceCount, keyMode, state, misses, lastOk, approved}`: `rank` is `0` for the poller, `1` and up for standbys and `null` when unassigned; `evidenceSnr` and `evidenceCount` come from the last election; `keyMode`, `state`, `misses` and `lastOk` come from the observer's live claim and are empty, `0` or `null` when it has none; `lastOk` is epoch ms or `null`; `approved` is the operator's flag for the observer. Each target also has `requested` (a telemetry request is in use for it) and `requests` (how many requests name it). Same `503` rule as above. |
+| `GET /admin/polling/targets` | Who polls what. `{targets: [...]}`, at most 500 repeaters with a live claim or an assignment, newest claim first. Each is `{publicKey, latestTrustedReading, latestReading, candidates}`; the two times are epoch ms or `null`, `latestTrustedReading` follows the same rule as `latest_ts` in [Owners](#owners) and `latestReading` counts every observer. Each candidate is `{observerPublicKey, rank, evidenceSnr, evidenceCount, keyMode, state, misses, lastOk, approved}`: `rank` is `0` for the poller, `1` and up for standbys and `null` when unassigned; `evidenceSnr` and `evidenceCount` come from the last election, and a count above `0` with a `null` SNR means heard directly, no signal data; `keyMode`, `state`, `misses` and `lastOk` come from the observer's live claim and are empty, `0` or `null` when it has none; `lastOk` is epoch ms or `null`; `approved` is the operator's flag for the observer. Each target also has `requested` (a telemetry request is in use for it) and `requests` (how many requests name it). Same `503` rule as above. |
 | `PUT /admin/polling/targets/{target}` | `{"noPasswordBlocked": false}` lifts the block on passwordless [telemetry requests](#telemetry-requests) for one repeater (64 hex characters in the path). Only `false` is accepted (`400` otherwise). Returns the body, or `404` for a repeater Beacon has no record of. Body up to 4 KiB. |
 | `DELETE /admin/polling/admin-stops/{target}/{observer}` | Clears one admin stop so the observer can be offered the requested repeater again. `204`, or `404`. Both keys are 64 hex characters. |
 | `PUT /admin/polling/state` | Replaces `{paused, pausedUntil, excludedNodes}`. `pausedUntil` is epoch ms in the future or `null`; excluded keys are 64 hex characters (repeats count once), and together with `configExcludedNodes` they may name at most 16 distinct repeaters. Otherwise `400` with a message giving the counts, and nothing changes. Body up to 4 KiB, `application/json`, unknown fields rejected. Returns the full state. |
@@ -1937,7 +2117,8 @@ not retained, and refreshes it about every 30 minutes. Each claim replaces the p
   with an unknown state is still accepted.
 - `misses` is the count of failed polls in a row. At 3 or more the observer ranks as failing,
   below healthy observers with the same kind of evidence. An observer with advert evidence ranks
-  above one without, failing or not.
+  above one without, failing or not. One whose evidence has no SNR polls only when no healthy
+  observer with SNR evidence claims the repeater.
 - `accepts_requests` says the observer takes requested repeaters, and `request_slots` is how many
   free seats it has (clamped to the observer's limit). A node entry with `"requested": true` is one the observer was
   given by a request. A report of `admin_stop` or `login_failed` for a requested repeater counts only
@@ -1978,16 +2159,24 @@ observer's own key, as 128 hex characters. The signed message is one line built 
 fields:
 
 ```text
-corescope-claim/v1|<origin_id>|<poll_url>|<timestamp>|<community>|<accepts_requests>|<request_slots>|<max_slots>|<targets>
+corescope-claim/v2|<origin_id>|<poll_url>|<timestamp>|<community>|<accepts_requests>|<request_slots>|<max_slots>|<poll_key>|<targets>
 ```
 
 - `origin_id` in lowercase hex; `poll_url` and `timestamp` exactly as sent; the two booleans as
   `true` or `false`; the two counts as plain integers.
-- `targets` is each node as `<node_id>:<state>:<misses>:<requested>`, with `node_id` in lowercase
-  hex and `requested` as `1` or `0`, sorted and joined with commas. No nodes gives an empty string.
+- `poll_key` is the claim's `poll_key` in lowercase hex: the public key the observer logs in to
+  repeaters with. The part is empty when the claim has none.
+- `targets` is each node as `<node_id>:<state>:<misses>:<requested>:<key>:<access>`, with `node_id`
+  in lowercase hex, `requested` as `1` or `0`, `key` as `own`, `password` or `shared`, and `access`
+  as `guest`, `read_only` or `read_write`, or empty when the node has none. Sorted and joined with
+  commas. No nodes gives an empty string.
 - Because it is built from fields, a claim that a relay re-encodes or reorders still verifies.
-  Everything else in the claim (`policy_version`, `poll_interval`, each node's `key`, `snr`,
+  Everything else in the claim (`policy_version`, `poll_interval`, each node's `snr`,
   `last_attempt`, `last_ok`, `reply_hops`, `via`) is outside the signature.
+- Poll firmware built before 2026-12-03 signs `corescope-claim/v1`, which has no `<poll_key>` part
+  and ends each target at `<requested>`, so a node's `key` is outside that signature. Beacon
+  accepts that line too, but only for a claim with no `poll_key` and no node `access`. Beacon
+  checks the v2 line from 2.3.5; an older server drops a v2 claim.
 
 From 2.3.1 Beacon checks it, whatever `polling.foreign_claims` is set to:
 
@@ -1995,7 +2184,9 @@ From 2.3.1 Beacon checks it, whatever `polling.foreign_claims` is set to:
 - A claim with `sig` that does not verify is dropped. So is one with only one of the two fields,
   either of them `null`, a `poll_url` that is not a host, a `sig` that is not 128 hex characters, a
   missing `request_slots`, `max_slots` or node `misses`, the same node listed twice, a node
-  `state` that is not 1 to 32 lowercase letters or underscores, or any key named twice or not in plain lowercase.
+  `state` that is not 1 to 32 lowercase letters or underscores, a `poll_key` that is not 64 hex
+  characters, a node `access` that is not one of the three values, a `readings` or `poll_key_sig`
+  field, or any key named twice or not in plain lowercase.
   The state rule keeps the separators out of a field, so the signed line can be read only one way.
 - A signature proves the claim came from the observer and names that server. It does not prove the
   server accepted the observer.
@@ -2116,6 +2307,11 @@ malformed reading (no `node_id`, an unknown `method`, a missing or unreadable `s
 - `rssi` is the signal strength of the repeater's reply at the observer, a whole number in dBm
   (from 2.3.1). Beacon stores it when it is between -200 and 0 and ignores any other value. The
   poller view returns the newest one as `latestReadingRssi`.
+- `requested` is `true` on a reading of a repeater the observer polls on a request and `false` on
+  one of its own (poll firmware from 2026-12-03; builds from 2026-12-01 leave it out instead of
+  sending `false`). From 2.3.5 Beacon stores it for a signed reading, as
+  requested or not, and the poller view returns the newest one as `latestReadingRequested`. In an
+  unsigned message it is ignored.
 
 #### Reading signature
 
@@ -2124,27 +2320,82 @@ Ed25519 signature made with the observer's own key, as 128 hex characters. A sig
 exactly one reading. The signed message is one line built from the fields:
 
 ```text
-corescope-reading/v1|<v>|<origin_id>|<timestamp>|<node_id>|<method>|<sampled_at>|<battery_mv>|<temperature_c>|<snr>|<rssi>|<reply_hops>|<tag>|<packet_hash>|<lpp>|<stats>
+corescope-reading/v2|<v>|<origin_id>|<timestamp>|<node_id>|<method>|<sampled_at>|<battery_mv>|<temperature_c>|<snr>|<rssi>|<reply_hops>|<tag>|<packet_hash>|<lpp>|<stats>|<requested>|<poll_key>|<access>|<key>
 ```
 
-- `origin_id`, `node_id`, `packet_hash` and `lpp` in lowercase hex; `timestamp` and `sampled_at`
+- `origin_id`, `node_id`, `packet_hash`, `lpp` and `poll_key` in lowercase hex; `timestamp` and `sampled_at`
   exactly as sent, in the form `2026-11-13T22:13:20.000000+00:00`.
 - Numbers as plain integers: `temperature_c` and `snr` times 10, the rest as sent.
 - `stats` is each field as `<name>=<value>`, sorted by name and joined with commas, with `last_snr`
   times 100.
+- `requested` is `1` for `"requested": true` (a repeater polled on a user's request) and `0` for
+  `false` (one of the observer's own).
+- `poll_key` is the public key the observer logged in to the repeater with, 64 hex characters.
+  `access` is the role that login was given (`guest`, `read_only` or `read_write`) and `key` what
+  it presented (`own` for the key alone, `password` for a set password). The two come together or
+  not at all: the firmware leaves both out until a login has been answered.
 - A field the reading does not carry is an empty string. `origin`, `plugin` and `source` are
   outside the signature.
+- Poll firmware built from 2026-12-01 to 2026-12-02 signs `corescope-reading/v1`, which ends at
+  `<requested>`, written `1` or empty. Builds before 2026-12-01 sign that line without the final
+  `|<requested>`. Beacon accepts both, but only for a reading with no `poll_key`, `access` or `key`
+  and no `"requested": false`. Beacon checks the v2 line from 2.3.5; an older server drops a v2
+  reading.
 
 From 2.3.1 Beacon checks it:
 
 - A message with no `sig` is unsigned. It is processed without a signature check.
 - A message with `sig` that does not verify is dropped and logged as a warning. So is one with more
   or fewer than one reading, a `sig` that is `null` or not 128 hex characters, a time in another
-  form, a missing or negative `reply_hops`, a `node_id` that is not 64 hex characters, a
+  form, a `reply_hops` that is negative or not a whole number (from 2.3.5 it may be left out, and
+  its part is then empty), a `node_id` that is not 64 hex characters, a
   `packet_hash` that is not 16 hex characters, a whole-number field not written as a plain integer,
   a `temperature_c` or `snr` finer than one decimal, a `last_snr` finer than two, a `stats`
-  field not in the list above, a v1 message with no `battery_mv`, a `null` in a signed field, or
-  any key named twice or not in plain lowercase.
+  field not in the list above, a v1 message with no `battery_mv`, a `requested` that is not `true`
+  or `false`, a `poll_key` that is not 64 hex characters, an `access` without a `key` or the other
+  way round, an unknown `access` or `key` value, a top-level `nodes` or `poll_key_sig` field, a
+  `null` in a signed field, or any key named twice or not in plain lowercase.
+
+From 2.3.5 Beacon keeps the `poll_key` of a stored signed reading as the observer's polling key, and
+its `access` and `key` as what that repeater gave the key. A reading that names another key replaces
+the stored one only when its `sampled_at` is newer, and the new key starts unverified. A reading
+without `access` keeps the last one known.
+
+### Polling key binding
+
+The firmware proves it holds its polling key with a retained message on
+`meshcore/<IATA>/<PUBKEY>/pollkey`:
+
+```json
+{
+  "v": 1,
+  "origin": "Bench",
+  "origin_id": "2152F8D1...",
+  "timestamp": "2026-11-13T22:13:20.000000+00:00",
+  "plugin": "meshcore.observer_fw",
+  "poll_key": "22fc2977...",
+  "poll_key_sig": "<128 hex>",
+  "sig": "<128 hex>"
+}
+```
+
+Both signatures are Ed25519 over the same line, `sig` made with the observer's own key and
+`poll_key_sig` with the polling key:
+
+```text
+corescope-poll-key/v1|<origin_id>|<poll_key>|<timestamp>
+```
+
+with both keys in lowercase hex and `timestamp` exactly as sent. From 2.3.5 Beacon reads it:
+
+- Both signatures must verify, `v` must be `1`, the keys 64 hex characters, the signatures 128, and
+  the topic's key must be `origin_id`. Anything else is dropped and logged as a warning, as is a
+  message with a `readings` or `nodes` field or a key named twice.
+- The message is retained, so it may be any age. One dated more than 300 seconds ahead of the
+  server's clock is ignored.
+- The newest binding per observer wins. It marks the key verified (`pollKeyVerified`), and an older
+  binding replayed later does not bring an earlier key back.
+- A blocked observer's binding is ignored, and so is every binding with polling off.
 
 ---
 

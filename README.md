@@ -147,10 +147,10 @@ API, database and ingest on one host, the web frontend on another:
 
 The `app` and `web` services pull public images from GitHub Container Registry
 (`ghcr.io/meshcore-beacon/beacon-server` and `ghcr.io/meshcore-beacon/beacon-web`). No
-`docker login` is needed.
+`docker login` is needed. From 2.3.5 the same image tags work on `linux/amd64` and `linux/arm64`.
 
 The compose files use `latest`, which follows stable releases. To decide for yourself when to
-upgrade, pin both images to the same release line (`:2.3`) or an exact release (`:2.3.4`); server
+upgrade, pin both images to the same release line (`:2.3`) or an exact release (`:2.3.5`). Server
 and web share `major.minor`. Tags, versioning and the release process are in
 [Releases and versioning](docs/releases.md). A `403 Forbidden` on pull means the package has
 gone private; see [Troubleshooting](docs/troubleshooting.md#docker-compose-up-fails-with-403-forbidden-pulling-an-image).
@@ -164,11 +164,13 @@ gone private; see [Troubleshooting](docs/troubleshooting.md#docker-compose-up-fa
 - [User accounts](docs/accounts.md): optional sign-in, SMTP, CORS for a split deployment, limits and the operator user routes.
 - [Requested telemetry](docs/telemetry-requests.md): users asking for a repeater to be polled, approving observers, guest passwords.
 - [Alerts](docs/alerts.md): rules on Atlas radios, email and push delivery.
+- [MCP endpoint](docs/mcp.md): optional read-only access for AI assistants and bots, public or behind keys.
 - [Configuration](docs/configuration.md): every environment variable and a map of `config.yaml`.
 - [Reverse proxy](docs/reverse-proxy.md): Caddy, nginx, Apache, rate limits, split origins, and an RSA certificate for observers.
 - [Securing a deployment](docs/security.md): the admin key, the listener, origins, bans.
 - [Day-to-day operations](docs/operations.md): health, logs, retention, backup and restore.
-- [Upgrading](docs/upgrading.md): 2.0.0 from 1.x, 2.1, each release from 2.3.0 to 2.3.4, and routine upgrades.
+- [Upgrading to 2.3.5](docs/upgrading.md#upgrading-to-235-from-234) covers the new index and
+  the startup pause. The same guide covers earlier releases.
 - [Troubleshooting](docs/troubleshooting.md): symptom, cause, fix.
 - [Releases and versioning](docs/releases.md): image tags and how releases are cut.
 

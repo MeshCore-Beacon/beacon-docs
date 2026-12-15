@@ -155,6 +155,54 @@ shows how to check it. If you enforce the [fail2ban jails](../app_config/fail2ba
 add `protocol="tcp,udp"` to the ban action as shown there: the default bans TCP only, so a
 banned address could still reach the site over HTTP/3.
 
+## Upgrading to 2.3.5 from 2.3.4
+
+Server 2.3.5 keeps the minimum versions of Beacon Web and BEACON Mobile at 2.3.4.
+Upgrade the clients to 2.3.5 for the new polling details and trace summaries. Existing
+installations need no configuration changes. The server and web images now support both
+`linux/amd64` and `linux/arm64` under the same tags.
+
+**Allow time for the first startup.** The Docker stacks run migrations `098` through `108` before
+the API and MQTT ingest start. [Back up the database](operations.md#backing-up) and run the
+[pre-deploy checks](operations.md#before-deploying-a-release). On a large database, time the
+upgrade on a restored copy and check free space for the new index, temporary files and WAL.
+
+- `099` builds the first-hop index on `packet_observations` for [node reach](api-contract.md#node-reach).
+  You can [build it ahead of time](operations.md#pre-building-the-first-hop-index) while 2.3.4
+  is still taking packets. Otherwise the server waits for the build at startup.
+- `108` compares saved [trace summaries](api-contract.md#traces) with retained trace packets
+  and keeps the observation that reached the most hops for each tag. Allow time for this pass
+  even if you built the index ahead of time. A trigger also scores new observations from older
+  ingest processes. Packet detail keeps the full requested path.
+- `098` and `100` add nullable columns for requested readings and broker signal times. `101`
+  adds tables for polling keys and access. `102` through `107` add the advanced statistics
+  tables, indexes and work state, including a nullable site column on `observer_telemetry`.
+  The migrations run even when collection is off.
+
+In a test on a restored 52 GB PostgreSQL 16 database with ingest stopped, the migrations took
+about 66 seconds in total. Migration `099` took 55 seconds for 36.8 million observations and
+added a 237 MB index. Migration `108` took 11 seconds and corrected roughly 29,800 of 71,800
+trace summaries. Allow for differences in storage speed, traffic and retention.
+
+Upgrade the server before switching observers to v2 signatures. Older servers drop v2 claims
+and readings. See [repeater polling](repeater-polling.md) for how Beacon uses adverts without
+signal data and the [polling key binding](api-contract.md#polling-key-binding) for how an
+observer proves it controls its polling key.
+
+### The MCP endpoint needs a proxy route
+
+The optional [MCP endpoint](mcp.md) is off by default. To enable it, copy the `/mcp` block for
+your proxy from [Reverse proxy](reverse-proxy.md#mcp) and reload the proxy. Otherwise an older
+proxy configuration can send requests to the web app. Set up keys for private access before
+you set `mcp.enabled: true` and restart beacon-server. Without keys, anyone can use the endpoint.
+
+### Advanced statistics
+
+Collection and export are both off by default. To use them, see
+[Advanced statistics](configuration.md#advanced-statistics). If you need to roll back after
+enabling collection, turn it off first. Keep the new tables in place. A 2.3.4 server does
+not expire their contents.
+
 ## Upgrading to 2.3.4 from 2.3.3
 
 Server 2.3.4 pairs with Beacon Web 2.3.4 and BEACON Mobile 2.3.4, and raises both minimum client

@@ -89,7 +89,9 @@ Check `GET /api/v1/brokers` first.
   `ingest.allow_iatas` lets in single IATA codes on top of those.
   `GET /api/v1/observers` shows who Beacon has heard from.
 - **Packets arrive but with no signal data.** The account is Role 3, which strips `snr` and
-  `rssi`. Ask for a Role 2 account.
+  `rssi`. Ask for a Role 2 account. Until then the observer view marks the broker with a yellow
+  dot, and its observers are picked to poll a repeater only when no observer with signal data
+  hears it.
 
 ## An observer cannot fetch its policy, or keeps dropping its broker connection
 

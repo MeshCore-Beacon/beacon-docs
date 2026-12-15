@@ -3,7 +3,7 @@
 However you front Beacon, the proxy has the same three jobs:
 
 - Send `/api/*`, `/ws` and `/.well-known/beacon-push` to beacon-server (port `8080`) and everything
-  else to beacon-web. The last one is the push server's daily [domain check](alerts.md#push). `/ws`
+  else to beacon-web. Add `/mcp` if you turn on the [MCP endpoint](#mcp). The last one is the push server's daily [domain check](alerts.md#push). `/ws`
   is a WebSocket, so the proxy must pass the upgrade through and keep idle sockets open for more
   than 90 seconds (the browser pings every 30 seconds; the server drops a socket after 90 seconds
   of silence).
@@ -149,6 +149,48 @@ your `/api` and `/ws` rules:
 ProxyPass        /.well-known/beacon-push http://127.0.0.1:8080/.well-known/beacon-push
 ProxyPassReverse /.well-known/beacon-push http://127.0.0.1:8080/.well-known/beacon-push
 ```
+
+## MCP
+
+The optional [MCP endpoint](mcp.md) lives at `/mcp` on beacon-server. A proxy set up before it
+existed sends `/mcp` to the web app, so add the route when you enable it. The example files
+already have it. The route needs the same `X-Real-IP` handling as `/api`, and two more things for
+live update streams: no response buffering, and a read timeout longer than
+`mcp.subscriptions.max_duration` (30 minutes by default).
+
+Caddy, next to the other `handle` blocks:
+
+```caddy
+handle /mcp {
+	reverse_proxy app:8080 {
+		header_up X-Real-IP {remote_host}
+		flush_interval -1
+	}
+}
+```
+
+nginx:
+
+```nginx
+location = /mcp {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_buffering off;
+    proxy_read_timeout 1900s;
+}
+```
+
+Apache:
+
+```apache
+ProxyPass        /mcp http://127.0.0.1:8080/mcp flushpackets=on timeout=1900
+ProxyPassReverse /mcp http://127.0.0.1:8080/mcp
+```
+
+Reload the proxy, then run the check in [Checking it works](mcp.md#checking-it-works). On a split
+deployment the route goes on the server host.
 
 ## Rate limits and connection caps
 
