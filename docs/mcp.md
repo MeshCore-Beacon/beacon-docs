@@ -139,8 +139,9 @@ must let a response stay open for longer than `max_duration`.
 - **11 prompts** for common tasks such as diagnosing a node or reporting on an area.
 - **10 skills**, short guides the assistant can load, through the MCP skills extension.
 
-Tools take a node or observer by UUID, name or public key. When a name matches several, the result
-lists the candidates, and clients that support it ask the user which one was meant.
+Use a UUID or display name to look up an observer. For a node, use its UUID, name, full public
+key or a hex key prefix of at least six characters. A prefix search runs only if no name matches.
+If a tool returns `ambiguous`, choose the intended entry from the candidates and retry with its UUID.
 
 Node names, channel messages and similar text are written by anyone on the radio network. The
 server strips control characters from them, marks results that contain them, and tells the
