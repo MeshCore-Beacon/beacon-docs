@@ -29,6 +29,7 @@ to open).
 | `BEACON_API_KEY` | unset | Bearer key for `/api/v1/admin/*`. When set, even to an empty string, it replaces `auth.api_key` from the config file. See [Admin API key](#admin-api-key). |
 | `MESHMAPPER_API_KEY` | unset | Regional or grouped-region key for enabled MeshMapper imports. When set, even to an empty string, it replaces `meshmapper.api_key`. Missing keys leave imports unconfigured while Beacon keeps running. See [MeshMapper API key](#meshmapper-api-key). |
 | `BEACON_MCP_KEYS` | unset | Keys for the [MCP endpoint](mcp.md) in private mode, as `name:key` pairs separated by commas. Adds to `mcp.keys`; a name already in the file takes the key from here. See [MCP endpoint](#mcp-endpoint). |
+| `BEACON_MCP_CHOICE_SIGNING_KEY` | unset | Signs the choices an [MCP](mcp.md) client sends back after asking the user which node or observer was meant. 64 hex characters (`openssl rand -hex 32`), not all zeros. Set the same value on every replica that serves `/mcp`. Unset, each process makes its own key at start, so a choice fails on another replica or after a restart. Has no YAML key. See [Asking the user](mcp.md#asking-the-user). |
 | `BEACON_STATISTICS_KEY` | unset | Dedicated bearer key for the [advanced statistics export](#advanced-statistics). Without it the export routes stay off. |
 | `BEACON_SECRET_KEY` | unset | 32 random bytes in base64. Seals the guest passwords of [telemetry requests](telemetry-requests.md). See [BEACON_SECRET_KEY](#beacon_secret_key). |
 | `BEACON_PUSH_SECRET` | unset | The Push secret from registering the server with the push server. Required when `alerts.push.enabled` is true; has no YAML key. See [Alerts](alerts.md#push). |
@@ -535,6 +536,7 @@ default. Your reverse proxy must also forward `/mcp` to beacon-server; see
 | `max_concurrent` | `16` | Tool calls and resource reads running at once, all clients together. |
 | `max_concurrent_per_client` | `8` | The same, for one client. |
 | `allowed_origins` | none | Extra browser origins, as `scheme://host[:port]` with no path, that may call `/mcp`. |
+| `progress` | `false` | Allow streamed (SSE) responses, and send progress on long tools to clients that ask for it. Off, every response is plain JSON. |
 | `subscriptions.enabled` | `true` | Offer change notices for nodes and observers. |
 | `subscriptions.traffic` | `false` | Also offer them for packets and channels. |
 | `subscriptions.max_streams` | `64` | Open notice streams, all clients together. |
@@ -558,8 +560,9 @@ BEACON_MCP_KEYS=discord-bot:<64 hex characters>
 
 The section is checked even while `enabled` is false. These stop startup: a key shorter than 32
 characters or with whitespace in it, a key or a name used twice, a name with other characters, a
-count outside 1 to 100000, a duration outside its range, an origin with a path, and a
-`BEACON_MCP_KEYS` entry that is not `name:key`. A key written in `config.yaml` is copied into
+count outside 1 to 100000, a duration outside its range, an origin with a path, a
+`BEACON_MCP_KEYS` entry that is not `name:key`, and a `BEACON_MCP_CHOICE_SIGNING_KEY` that is not
+64 hex characters or is all zeros. A key written in `config.yaml` is copied into
 [backups](backup-export.md) with the rest of the file, so prefer the environment variable.
 
 ## Advanced statistics

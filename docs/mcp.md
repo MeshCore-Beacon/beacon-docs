@@ -94,8 +94,11 @@ of those limits it fails with a message that says how to ask for less. Most list
 by default and 50 at most. The area tool lists up to 1,000 IATAs and 1,000 regions and tells
 you when it has left some out.
 
-Requests carrying an `Origin` header (browsers) are accepted only from the server's own host, the
-web app's host and `allowed_origins`; others get `403`. Requests without one are not affected.
+Requests carrying an `Origin` header (browsers) are accepted only from the web app
+(`https://` and `WEB_DOMAIN`, or `DOMAIN` when that is unset), from `allowed_origins`, and from
+the server's own host when the scheme matches the connection; others get `403`. Requests without
+one are not affected. Behind a proxy that terminates TLS, beacon-server sees plain HTTP, so a page
+on `https://` and the server's own host passes only through `DOMAIN` or `allowed_origins`.
 A browser-based client on another origin also needs `POST` in `cors.allowed_methods` and the MCP
 request headers in `cors.allowed_headers`.
 
@@ -111,7 +114,9 @@ them.
 ## Live updates
 
 Clients that support MCP subscriptions can ask to be told when a node or an observer changes, and
-then read it again. The notice says only that something changed.
+then read it again. The notice says only that something changed. Subscribing needs protocol
+revision `2026-07-28`, which opens one stream for many resources. The endpoint has no sessions, so
+older clients that subscribe one resource at a time are refused.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -140,12 +145,30 @@ must let a response stay open for longer than `max_duration`.
 - **10 skills**, short guides the assistant can load, through the MCP skills extension.
 
 Tools take a node or observer by UUID, name or public key. When a name matches several, the result
-lists the candidates, and clients that support it ask the user which one was meant.
+lists the candidates and the assistant calls again with the right one. See also
+[Asking the user](#asking-the-user).
+
+Times in tool results are ISO 8601 UTC. The two raw operation tools keep epoch milliseconds, as
+REST does. A page cursor works only with the tool and the filters that produced it, and keeps a
+relative window such as `24h` fixed across pages. Cursors from an earlier Beacon version are
+refused; start the list again. A bot that parses results itself should expect both changes.
 
 Node names, channel messages and similar text are written by anyone on the radio network. The
 server strips control characters from them, marks results that contain them, and tells the
 assistant to treat them as data. If you connect a bot that posts in public, tell it the same in its
 own instructions.
+
+## Asking the user
+
+An assistant can ask for a choice instead of a candidate list by sending `onAmbiguous=ask_user`.
+A client on protocol revision `2026-07-28` that supports forms then shows the user the candidates
+and sends the answer back with the next call. Other clients get the candidate list as before.
+
+The server keeps nothing between the two calls. The choice travels in a token signed with a key
+that each process makes at start, and it expires after 10 minutes. With several replicas behind
+one `/mcp`, set the same `BEACON_MCP_CHOICE_SIGNING_KEY` on all of them (see
+[Configuration](configuration.md)); otherwise a choice made on one replica fails on another and
+the assistant asks again.
 
 ## Connecting a client
 
@@ -157,7 +180,12 @@ The endpoint speaks the current protocol revision (`2026-07-28`) and earlier one
 `2024-11-05`. It is a single `POST` endpoint with no sessions. Clients that only know the older
 two-endpoint HTTP+SSE transport cannot connect.
 
-The tool list is about 44 KB. A client sends it to its model with every request, so a bot on a
+Responses are plain JSON. With `mcp.progress: true`, a response may come as a stream (SSE)
+instead, and the long tools (node diagnosis, crossings, repeater reach, the network overview and
+the node and area comparisons) send progress on it to clients that ask for it. The proxy routes in
+[Reverse proxy](reverse-proxy.md#mcp) already pass streams through.
+
+The tool list is about 45 KB. A client sends it to its model with every request, so a bot on a
 small budget should enable only the tools it needs, if its client can filter them.
 
 ## Checking it works
@@ -186,11 +214,12 @@ On the [admin listener](operations.md), all prefixed `beacon_mcp_`:
 
 | Metric | What it counts |
 |---|---|
-| `tool_calls_total{tool,outcome}` | Tool calls by tool and outcome. |
+| `tool_calls_total{tool,outcome}` | Tool calls by tool and outcome: `ok`, `not_found`, `ambiguous`, `asked` (the user was asked to choose) or an error code such as `INVALID_ARGUMENT`. |
 | `tool_seconds{tool}` | How long tool calls take. |
 | `reads_total{status}` | The REST reads made for MCP. |
 | `rejected_total{reason}` | Requests turned away: `origin`, `key`, `rate` or `streams`. |
 | `streams` | Open subscription streams. |
 
 The log has one line per tool call with the tool, the caller (a key's name, or `public`), the
-outcome and the duration. Arguments, results and keys are never logged.
+outcome, the duration and, when the request carries a W3C `traceparent` header, its trace ID.
+Arguments, results and keys are never logged.
