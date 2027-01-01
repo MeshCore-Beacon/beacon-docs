@@ -1,7 +1,10 @@
-# Deployment secrets and runtime state. Each deployment folder's .env is created from
-# config-examples/.env.example; the data/ subfolders below are bind mounts the containers write to.
-docker-deployment-*/.env
-docker-deployment-*/*/.env
+# Secrets and database backups, wherever they are
+.env
+.env.*
+!.env.example
+*.dump
+
+# Runtime state: bind mounts the containers write to
 docker-deployment-*/data/postgres/
 docker-deployment-*/data/redis/
 docker-deployment-*/data/Caddy/data/
@@ -12,6 +15,11 @@ docker-deployment-*/*/data/redis/
 docker-deployment-*/*/data/Caddy/data/
 docker-deployment-*/*/data/Caddy/config/
 docker-deployment-*/*/data/Caddy/logs/
+
+# The push relay, if it is run from this repo
+/config-examples/push-relay/secrets/
+/config-examples/push-relay/data/
+/config-examples/push-relay/caddy/
 
 # Zensical build output and cache, uv environment
 /site/
