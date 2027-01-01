@@ -770,7 +770,7 @@ page; this is only how they fit together.
 
 Only the app's publisher can send push notifications to BEACON Mobile, so no Beacon server talks
 to Apple or Google. Every server sends through the MeshCore Beacon push server
-(`https://push.meshcorebeacon.ca`, the [beacon-push](https://github.com/MeshCore-Beacon/beacon-push)
+(`https://push.mcbeacon.net`, the [beacon-push](https://github.com/MeshCore-Beacon/beacon-push)
 relay), which holds the Apple and Firebase keys.
 
 1. The operator registers the server with the push server once and gets a Push ID

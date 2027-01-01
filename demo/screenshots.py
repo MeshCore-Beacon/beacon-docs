@@ -1,4 +1,4 @@
-"""Takes the screenshots and the Live Map clip from the demo in server.py. See docs/project/screenshots.md.
+"""Takes the screenshots and the Live Map clip from the demo in server.py. See https://mcbeacon.net/project/screenshots/.
 """
 
 import asyncio

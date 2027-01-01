@@ -26,7 +26,7 @@ docker compose restart app
 Push notifications go through the project's own push server, so you have to register there once. It
 cannot read the notifications.
 
-1. Register at [push.meshcorebeacon.ca/register](https://push.meshcorebeacon.ca/register). Enter the
+1. Register at [push.mcbeacon.net/register](https://push.mcbeacon.net/register). Enter the
    address of your server, such as `https://beacon.example.com`. This raises how many notifications
    you can send. On two servers, enter the API address.
 2. Open the link in the mail you get. It shows a **Push ID** and a **Push secret**. Save the secret,
@@ -55,7 +55,22 @@ cannot read the notifications.
 To offer mail and push, put `email` and `push` under the same `alerts` block.
 
 If you lose the secret, get a new one at
-[push.meshcorebeacon.ca/manage](https://push.meshcorebeacon.ca/manage).
+[push.mcbeacon.net/manage](https://push.mcbeacon.net/manage).
+
+## Move an existing server to push.mcbeacon.net
+
+Keep your Push ID and `BEACON_PUSH_SECRET`. You do not need to register again.
+
+With push enabled, open `/api/v1/info` on your API server and check `features.push.server`.
+If it says `https://push.mcbeacon.net`, you are done. Beacon versions with the new default also
+recognize the previous official address in `alerts.push.server`. You can remove that setting to
+follow the default.
+
+If an older version still reports the previous official address, set
+`server: https://push.mcbeacon.net` under `alerts.push` in `data/app/config.yaml`. Restart with
+`docker compose restart app` on the API host and check `/api/v1/info` again. Older versions may
+warn that the new address is unofficial because they only recognize the previous name.
+Leave custom relays unchanged.
 
 ## Check that it works
 

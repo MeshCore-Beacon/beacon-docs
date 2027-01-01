@@ -277,7 +277,7 @@ atlas:
 
 # Clients can read public data at /mcp through the Model Context
 # Protocol. Read-only; it serves the same data as the public REST API and nothing else.
-# Off by default. Your reverse proxy must forward /mcp to this server (docs/admin/features/mcp.md).
+# Off by default. Your reverse proxy must forward /mcp to this server (https://mcbeacon.net/admin/features/mcp/).
 #   - no keys:  public, anyone can connect
 #   - any keys: private, every request needs "Authorization: Bearer <key>"
 #mcp:
@@ -544,12 +544,10 @@ cache:
 #  push:
 #    # Send alerts as push notifications to the Beacon app.
 #    enabled: false
-#    # Your Push ID, from registering this server at https://push.meshcorebeacon.ca/register.
+#    # Your Push ID, from registering this server at https://push.mcbeacon.net/register.
 #    # The matching Push secret goes in BEACON_PUSH_SECRET in .env, never here.
 #    # Register with this server's public URL for higher limits (300 a minute, 10,000 a day
 #    # instead of 30 and 500); the proxy must send /.well-known/beacon-push to beacon-server.
 #    id: ""
-#    # The push server. You must use the official MeshCore Beacon push server:
-#    # the Beacon app only receives notifications sent through it. Only change
-#    # this if the project announces a new address.
-#    server: https://push.meshcorebeacon.ca
+#    # Leave this unset to follow the official relay when its address changes.
+#    server: https://push.mcbeacon.net

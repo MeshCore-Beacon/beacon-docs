@@ -1,4 +1,4 @@
-# Push relay for push.meshcorebeacon.ca. See docs/project/push-relay.md in beacon-docs.
+# Push relay for push.mcbeacon.net. See https://mcbeacon.net/project/push-relay/
 services:
   caddy:
     image: caddy:2-alpine

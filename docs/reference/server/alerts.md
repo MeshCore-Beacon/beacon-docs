@@ -144,17 +144,17 @@ user and pass are never split across mails. A user with no verified address gets
 ## Push
 
 Only the app's publisher can send push notifications to the Beacon app, so every Beacon server sends
-push through the MeshCore Beacon push server at `https://push.meshcorebeacon.ca`, which the project
+push through the MeshCore Beacon push server at `https://push.mcbeacon.net`, which the project
 runs. It sends iPhone notices straight to Apple and Android notices through Firebase, so no
 Beacon server holds an Apple or Firebase key. To turn push on:
 
-1. Register the server at `https://push.meshcorebeacon.ca/register`. It takes a name (shown on every
+1. Register the server at `https://push.mcbeacon.net/register`. It takes a name (shown on every
    notification), your email and, optionally, the server's public URL. Give the URL: the push
    server then checks `<url>/.well-known/beacon-push` daily and raises the server's limits once it
    passes (see Limits below). Your proxy must send that path to beacon-server; the stock Caddy
    configs do, and [Reverse proxy](proxy.md) shows nginx and Apache. Open the emailed link
    to get a **Push ID** and a **Push secret**. The secret is shown once. If you lose it, or want to
-   remove a server to register another, use `https://push.meshcorebeacon.ca/manage`: it emails a
+   remove a server to register another, use `https://push.mcbeacon.net/manage`: it emails a
    link that lets you get a new secret (the old one stops working at once) or remove a server.
 2. Put the secret in the environment and the ID in `config.yaml`:
 
@@ -167,21 +167,23 @@ alerts:
   push:
     enabled: true
     id: inst_7f3k2m9qxa
-    # server: https://push.meshcorebeacon.ca   (the default; leave it)
+    # server: https://push.mcbeacon.net   (the default; leave it)
 ```
 
 3. Recreate the app container. At startup Beacon logs that push goes through the push server and
    which limits apply, and it checks in again every hour.
 
-To check connectivity, open the [push server health endpoint](https://push.meshcorebeacon.ca/healthz).
+To check connectivity, open the [push server health endpoint](https://push.mcbeacon.net/healthz).
 An HTTP 200 response with the text `ok` confirms the public relay answered. On your own Beacon
 instance, check `features.alertChannels.push` in `/api/v1/info` to see whether it offers push.
 To verify delivery all the way to a phone, use an enrolled app session and confirm receipt on that device.
 
-You must use the official push server: the Beacon app only receives notifications sent through it.
-`push.server` exists only in case the project announces a new address; any other value logs a
-warning. `push.enabled` without `push.id` or `BEACON_PUSH_SECRET` stops startup with a message
-pointing to the registration page.
+Leave `alerts.push.server` unset for the official Beacon app. Beacon treats the previous official
+address as the new default. For an older version, see
+[Move an existing server](../../admin/features/alerts.md#move-an-existing-server-to-pushmcbeaconnet).
+Beacon logs a warning for a custom relay, which requires its own app. If `push.enabled` is on
+without `push.id` or `BEACON_PUSH_SECRET`, startup stops with a message pointing to the
+registration page.
 
 **What the push server sees.** It identifies this server as the sender of every notification, puts
 the server's registered name on it, enforces rate limits and keeps usage records (server, time,

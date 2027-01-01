@@ -26,6 +26,9 @@ database it can take minutes, and the site is down meanwhile. See
 On [two servers](../install/two-servers.md), update both. The website and the API have to be on the
 same version.
 
+If you use push alerts, [check the relay address](../features/alerts.md#move-an-existing-server-to-pushmcbeaconnet)
+after updating. Keep the same Push ID and secret.
+
 ## Decide when to move to a new version
 
 The installation follows `latest`, so step 3 always brings the newest release. To stay on one series,

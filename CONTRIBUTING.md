@@ -1,3 +1,3 @@
 # Contributing to Beacon
 
-Open pull requests against `dev`. Read [Contributing](docs/project/contributing.md) before you start.
+Open pull requests against `dev`. Read [Contributing](https://mcbeacon.net/project/contributing/) before you start.

@@ -4,12 +4,11 @@ Beacon watches a MeshCore mesh from above. It listens to the MQTT brokers that o
 into, decodes every LoRa packet it hears, stores it, and shows the network live on a map and in
 lists.
 
-Read the [Beacon documentation](https://mcbeacon.net/) or browse the deployment files and guides here.
+Read the [Beacon documentation](https://mcbeacon.net/) or browse the deployment files here.
 
-- [Deploy Beacon](docs/admin/install/one-server.md)
-- [Upgrade](docs/admin/maintain/update.md)
-- [Troubleshooting](docs/admin/maintain/troubleshooting.md)
-- [All documentation](docs/index.md)
+- [Deploy Beacon](https://mcbeacon.net/admin/install/one-server/)
+- [Upgrade](https://mcbeacon.net/admin/maintain/update/)
+- [Troubleshooting](https://mcbeacon.net/admin/maintain/troubleshooting/)
 
 ## Read the docs locally
 
@@ -23,8 +22,8 @@ Open `http://localhost:8000/`. The pages are in `docs/` and the navigation is in
 
 ## Contributing
 
-See [Contributing](docs/project/contributing.md) and the [Code of Conduct](docs/project/code-of-conduct.md).
-Report security issues as described in the [Security Policy](docs/project/security-policy.md), not in
+See [Contributing](https://mcbeacon.net/project/contributing/) and the [Code of Conduct](https://mcbeacon.net/project/code-of-conduct/).
+Report security issues as described in the [Security Policy](https://mcbeacon.net/project/security-policy/), not in
 public channels.
 
 ## License

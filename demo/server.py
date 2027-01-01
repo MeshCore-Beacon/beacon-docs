@@ -1,7 +1,7 @@
 """A demo Beacon: serves a beacon-web build against an invented mesh network.
 
 Every name, key, position and message here is made up. Nothing is read from a real server.
-See docs/project/screenshots.md.
+See https://mcbeacon.net/project/screenshots/.
 """
 
 import asyncio

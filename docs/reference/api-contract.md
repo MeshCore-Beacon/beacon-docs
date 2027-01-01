@@ -1314,7 +1314,7 @@ Swagger shows. Servers older than this endpoint return `404`. See
 | `telemetryRequests` | True when [telemetry requests](#telemetry-requests) are on: polling and accounts are on, `BEACON_SECRET_KEY` is set and `polling.requests_per_user` is not 0. |
 | `alerts` | True when [alerts](#alerts) are on: accounts are on and at least one channel is on. |
 | `alertChannels` | `{"email": bool, "push": bool}`: the channels this server sends alerts by. Always present. |
-| `push` | `{"server": "https://push.meshcorebeacon.ca", "pushId": "inst_…"}`: the push server the app gets a device handle from, and this server's Push ID there. Present only while `alertChannels.push` is true. See [Push delivery](#push-delivery). |
+| `push` | `{"server": "https://push.mcbeacon.net", "pushId": "inst_…"}`: the push server the app gets a device handle from, and this server's Push ID there. Present only while `alertChannels.push` is true. See [Push delivery](#push-delivery). |
 | `atlasTelemetry` | True when the server accepts the `telemetry` Atlas view and `telemetryTiles` on node pins, and the `72h` [node telemetry](#node-telemetry) range. Always true on servers that have it. |
 | `sensors` | True when [node telemetry](#node-telemetry) points carry `sensors` and `telemetryTiles` takes the sensor tiles `humidity`, `pressure`, `gas`, `power`, `current` and `sensorVoltage`. Always true on servers that have it. A client sends those tile ids only when it is true; an older server answers them with `422`. |
 | `atlasPoller` | True when the server accepts the `poller` Atlas view on node pins. Always true on servers that have it. |
@@ -1952,10 +1952,12 @@ a key.
 #### Push delivery
 
 Every Beacon server sends push through the MeshCore Beacon push server, `features.push.server`
-(the official one is `https://push.meshcorebeacon.ca`). Its API is documented in the
+(the official one is `https://push.mcbeacon.net`). Its API is documented in the
 [beacon-push README](https://github.com/MeshCore-Beacon/beacon-push/blob/main/README.md). The app:
 
-1. Reads `features.push` from `/info`. Without it the server does not send push.
+1. Reads `features.push` from `/info`. Without it the server does not send push. The app maps
+   the previous official relay address to the current one in both `/info` and saved registrations.
+   Existing handles, secrets and payload keys stay valid for the same Push ID.
 2. Gets its device token (APNs on iOS, FCM on Android), then `POST <push.server>/v1/handles`
    `{"pushId": "<features.push.pushId>", "platform": "ios"|"android", "token": "...", "apnsEnvironment": "sandbox"|"production"}`
    (`apnsEnvironment` on iOS only), which answers

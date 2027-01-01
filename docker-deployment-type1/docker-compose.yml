@@ -19,7 +19,7 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
-    # Room for a clean shutdown (docs/reference/server/running.md, Stopping the server); Docker's default is 10 s.
+    # Allow time for shutdown. See https://mcbeacon.net/reference/server/running/#stopping-the-server
     stop_grace_period: 75s
 
   db:

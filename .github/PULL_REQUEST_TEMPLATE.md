@@ -19,7 +19,7 @@ A clear description of the change and why it was made.
 - [ ] Any changed `docker-compose.yml` passes `docker compose config`
 - [ ] No real secrets, passwords, channel keys, or MQTT credentials committed
 - [ ] No em dashes
-- [ ] I have read [Contributing](../docs/project/contributing.md)
+- [ ] I have read [Contributing](https://mcbeacon.net/project/contributing/)
 
 ## Notes for reviewers
 

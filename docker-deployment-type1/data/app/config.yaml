@@ -416,7 +416,7 @@ ingest:
 
 # Clients can read public data at /mcp through the Model Context
 # Protocol. Read-only; it serves the same data as the public REST API and nothing else.
-# Off by default. Your reverse proxy must forward /mcp to this server (docs/admin/features/mcp.md).
+# Off by default. Your reverse proxy must forward /mcp to this server (https://mcbeacon.net/admin/features/mcp/).
 #   - no keys:  public, anyone can connect
 #   - any keys: private, every request needs "Authorization: Bearer <key>"
 #mcp:
