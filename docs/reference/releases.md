@@ -72,6 +72,7 @@ signed. The flow is the same in beacon-server and beacon-web; only the version b
 
 beacon-docs follows the same branches without a version: open a PR from `dev` into `main` titled
 `docs: sync dev to main` and merge it as a merge commit. There is no bump and no tag.
+The documentation site is built from `dev` and published on every push to it.
 
 In every repo a check rejects a PR into `main` that does not come from that repo's `dev` branch.
 

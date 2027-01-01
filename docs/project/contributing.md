@@ -71,7 +71,7 @@ CI runs these on every pull request. Run them first; each repo's own CONTRIBUTIN
 | beacon-web | `npm run build` (the only real typecheck), `npm run lint`, `npm test` |
 | beacon-flutter-app | `dart format --set-exit-if-changed .`, `flutter analyze`, `flutter test` |
 | beacon-push | `go build ./...`, `gofmt -l .` (must print nothing), `go vet ./...`, `go test -race ./...` |
-| beacon-docs | `uv run zensical build --clean` (must report no issues) and the [docs checklist](#checklist-before-opening-a-docs-pr) below |
+| beacon-docs | `uv run zensical build --clean --strict` (must report no issues) and the [docs checklist](#checklist-before-opening-a-docs-pr) below |
 
 beacon-server's CI also runs a selected set of integration tests and query plan checks against
 PostgreSQL 16, which a plain `go test ./...` skips. If your change touches SQL, read the server's
@@ -138,9 +138,9 @@ your local beacon-server as the device sees it: your computer's LAN address (for
 - **Docs match reality.** If you change a variable, path, command or image name, check it
   against the actual files in `docker-deployment-*/` and `app_config/`, and against the code
   in beacon-server or beacon-web when the behaviour lives there.
-- **The site builds.** `uv run zensical build --clean` reports no issues, and anchors match a
+- **The site builds.** `uv run zensical build --clean --strict` reports no issues, and anchors match a
   heading. Preview your change with `uv run zensical serve` at
-  `http://localhost:8000/beacon-docs/`.
+  `http://localhost:8000/`.
 - **Compose still parses.** If you touched a `docker-compose.yml`:
     ```bash
     docker compose -f docker-deployment-type1/docker-compose.yml config
@@ -161,23 +161,24 @@ your local beacon-server as the device sees it: your computer's LAN address (for
 - One page, one job. Headings are things a reader searches for, not categories.
 - Keep tables in step with the example config files; when a key changes, update
   `app_config/config.yaml.example` and the page that describes it in the same PR.
-- Documentation lives in `docs/` and is listed in `nav` in `zensical.toml`. READMEs elsewhere in
-  the repo only point to it.
+- Documentation lives in `docs/` and is listed in `nav` in `zensical.toml`. Do not add
+  READMEs in other folders.
 - Put a page where its reader looks: `docs/user/` for people who use Beacon or own an observer,
   `docs/admin/` for people who run a server, `docs/reference/` for the API and design, and
   `docs/project/` for contributors. If a feature concerns both users and admins, give each its own
-  page. The app stores link to the files in `docs/mobile/`, so do not move them.
-- Take screenshots from the demo instance in `demo/`, never from a live server: real ones show
+  page. The app stores link to the files in `docs/mobile/`, so never move them.
+- [Take screenshots](screenshots.md) from the demo instance in `demo/`, never from a live server: real ones show
   people's names, messages and locations.
 - In the user guide, begin each page with what it is good for, in words a newcomer knows. Put special cases
   in questions that open on a click, and explain new words in `docs/user/words.md`.
 - Show both the browser and the phone version of a screenshot, as on the existing pages in the user guide.
 - Use relative links between pages. To show a file from outside `docs/`, embed it on
   [Example files](../reference/server/example-files.md) and link there.
-- When you move a page, add its old path to `redirect_maps` in `zensical.toml`.
+- When you move, rename or remove a page, you must add a redirect from its old path to `redirect_maps` in
+  `zensical.toml`. The check on pull requests fails without it.
 - When a code block is part of a file, show the file name with `title="data/app/config.yaml"` after the
   language.
-- Abbreviations explained on every page are in `includes/abbreviations.md`.
+- Abbreviations explained on every page are in `docs/includes/abbreviations.md`.
 - Put a blank line before a list. Indent nested lists, and code blocks inside lists, by four
   spaces.
 
@@ -226,7 +227,6 @@ docker-deployment-type2/   split server and web deployment
 app_config/                example .env and config.yaml, proxy configs (Caddy, nginx, Apache), fail2ban
 docs/                      the documentation site
 zensical.toml              site configuration and navigation
-includes/                  abbreviations explained on every page
 demo/                      demo instance with an invented network, for screenshots
 deploy/push/               files for the project's own push relay
 logos/                     brand assets
