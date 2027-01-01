@@ -1,0 +1,47 @@
+name: Site check
+
+# Builds the documentation site on every pull request. Strict mode fails on warnings, such as a
+# link to a page or heading that does not exist. A page that is moved or removed needs a redirect.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: site-builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit and its parents, to compare with the target branch.
+          fetch-depth: 2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Build the site
+        run: uv run --locked zensical build --clean --strict
+      - name: Require redirects for moved and removed pages
+        run: |
+          failed=0
+          for page in docs/mobile/privacy.md docs/mobile/support.md; do
+            if [ ! -f "$page" ]; then
+              echo "::error::$page is linked from the app stores and has to stay where it is"
+              failed=1
+            fi
+          done
+          removed=$(git diff --no-renames --diff-filter=D --name-only HEAD^1 HEAD -- 'docs/*.md' ':!docs/includes/' ':!docs/mobile/privacy.md' ':!docs/mobile/support.md')
+          while IFS= read -r page; do
+            [ -n "$page" ] || continue
+            old=${page#docs/}
+            if ! grep -qF "\"$old\" = " zensical.toml; then
+              echo "::error::$page is gone. Add \"$old\" to redirect_maps in zensical.toml"
+              failed=1
+            fi
+          done <<< "$removed"
+          exit "$failed"

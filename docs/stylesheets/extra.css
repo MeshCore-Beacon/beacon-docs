@@ -1,0 +1,443 @@
+/* Beacon blue. The logo's #3B82F6 is too light for text on white, so links use a darker shade
+   in light mode and a lighter one in dark mode. */
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #2563eb;
+  --md-accent-fg-color: #1d4ed8;
+  --md-accent-fg-color--transparent: #3b82f61a;
+  --md-typeset-a-color: #2563eb;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #3b82f6;
+  --md-accent-fg-color: #93c5fd;
+  --md-accent-fg-color--transparent: #3b82f61a;
+  --md-typeset-a-color: #60a5fa;
+}
+
+.md-header__button.md-logo img {
+  height: 1.7rem;
+}
+
+/* Start page */
+:root {
+  --bh-line: #71717a;
+}
+
+.bh-hero,
+.bh-center {
+  text-align: center;
+}
+
+/* The slideshow sits on a tinted panel to set it apart from the intro. */
+.bh-show {
+  margin-top: 1.2rem;
+  padding: 0.8rem 0.8rem 0;
+  border-radius: 0.8rem;
+  background: #c7dafa;
+}
+
+[data-md-color-scheme="default"] .bh-show {
+  --md-typeset-a-color: #1d4ed8;
+}
+
+[data-md-color-scheme="slate"] .bh-show {
+  background: #3b82f612;
+}
+
+.bh-hero p:has(.bh-logo) {
+  margin: 0 0 0.4rem;
+}
+
+.bh-logo {
+  display: block;
+  width: 4.8rem;
+  height: auto;
+  margin: 0 auto;
+}
+
+/* the hidden link icon would push centred headings to the left */
+.bh-hero .headerlink,
+.bh-center .headerlink {
+  position: absolute;
+}
+
+.md-typeset .bh-hero h1 {
+  margin: 0 0 0.5rem;
+  font-size: clamp(1.8rem, 5vw, 2.8rem);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.md-typeset .bh-lead {
+  max-width: 40rem;
+  margin: 0 auto 0.9rem;
+  font-size: 0.95rem;
+  text-wrap: balance;
+}
+
+.md-typeset .bh-hero .md-button:not(.md-button--primary) {
+  border: 1px solid var(--bh-line);
+  color: var(--md-default-fg-color);
+}
+
+.bh-hero .md-button {
+  margin: 0 0.2rem 0.5rem;
+}
+
+.bh-feature img,
+.bh-feature video {
+  display: block;
+  height: auto;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.6rem 2rem #0000002e;
+}
+
+.bh-feature {
+  display: grid;
+  gap: 1.2rem;
+  align-content: start;
+  align-items: center;
+  overflow: hidden;
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  padding: 1rem 0.2rem;
+  scroll-snap-align: start;
+}
+
+/* One feature at a time. javascripts/slides.js adds the buttons; without it the row still swipes. */
+.bh-slides {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.bh-nav {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.bh-tabs {
+  position: relative;
+  display: flex;
+  flex: 1;
+  gap: 0.2rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bh-tabs > :first-child {
+  margin-left: auto;
+}
+
+.bh-tabs > :last-child {
+  margin-right: auto;
+}
+
+.bh-nav button {
+  flex: none;
+  padding: 0.35rem 0.7rem;
+  border-radius: 1rem;
+  border: 1px solid var(--bh-line);
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.bh-nav > button {
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.bh-nav svg {
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bh-nav button:hover {
+  border-color: #2563eb;
+  color: var(--md-typeset-a-color);
+}
+
+.bh-nav button[aria-current="true"] {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bh-slides,
+  .bh-tabs {
+    scroll-behavior: smooth;
+  }
+}
+
+.md-typeset .bh-feature h2,
+.md-typeset .bh-center h2 {
+  margin-top: 0;
+}
+
+.bh-center {
+  margin-top: 2rem;
+}
+
+.bh-feature p {
+  margin-bottom: 0.8em;
+}
+
+.bh-stores {
+  display: flex;
+  gap: 0.8rem;
+}
+
+.md-typeset .bh-stores a {
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset .bh-stores a:hover {
+  color: var(--md-typeset-a-color);
+}
+
+.md-typeset .bh-stores .twemoji,
+.md-typeset .bh-stores .twemoji svg {
+  display: block;
+  width: auto;
+  height: 2.2rem;
+  max-height: none;
+}
+
+.bh-phones p {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+}
+
+.bh-phones img {
+  width: min(45%, 11rem);
+  border-radius: 1rem;
+}
+
+.bh-feature video {
+  width: 100%;
+}
+
+.bh-narrow img {
+  width: min(100%, 26rem);
+  margin: 0 auto;
+}
+
+.bh-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1.2rem;
+  background: var(--md-default-bg-color);
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.6rem 2rem #0000002e;
+}
+
+.md-typeset .bh-chat p {
+  max-width: 85%;
+  margin: 0;
+}
+
+.bh-ask,
+.bh-answer {
+  padding: 0.5rem 0.8rem;
+  border-radius: 0.8rem;
+}
+
+.bh-ask {
+  align-self: flex-end;
+  background: #2563eb;
+  color: #fff;
+}
+
+.bh-answer {
+  align-self: flex-start;
+  background: var(--md-code-bg-color);
+}
+
+.md-typeset .bh-tool {
+  color: var(--md-default-fg-color--light);
+  font-size: 0.7rem;
+}
+
+@media (min-width: 60em) {
+  .bh-feature {
+    align-content: center;
+    padding: 1rem 1.2rem 1.6rem;
+    grid-template-columns: 2fr 3fr;
+    gap: 2.5rem;
+  }
+}
+
+/* Screenshots and the Live Map clip on the guide pages */
+.md-typeset :not(.bh-feature, .bh-feature *) > img[src*="/screenshots/"],
+.md-typeset .bh-clip {
+  display: block;
+  border: 0.05rem solid var(--md-default-fg-color--lighter);
+  border-radius: 0.3rem;
+}
+
+.md-typeset .bh-clip {
+  width: 100%;
+  height: auto;
+}
+
+/* No edit button on the home page. */
+.md-content__inner:has(.bh-hero) > .md-content__button {
+  display: none;
+}
+
+/* The copy button is readable before you point at it, and long lines go behind it. */
+.md-code__nav,
+:hover > .md-code__nav {
+  background-color: var(--md-code-bg-color);
+}
+
+.md-code__button {
+  color: var(--md-default-fg-color--light);
+}
+
+/* The link sign after a heading never wraps onto a line of its own. */
+.md-typeset :is(h1, h2, h3, h4, h5, h6) {
+  position: relative;
+}
+
+.md-typeset .headerlink {
+  position: absolute;
+}
+
+/* Setting names in tables break between words, not inside them. On a phone only tables with two
+   columns have room for that. */
+.md-typeset table:not([class]):not(:has(th:nth-child(3))) code {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+@media (min-width: 45em) {
+  .md-typeset table:not([class]) code {
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+}
+
+/* Questions that open on a click, as on the troubleshooting page. */
+.md-typeset details.question {
+  margin: 0.4rem 0;
+  font-size: inherit;
+  background-color: var(--md-code-bg-color);
+}
+
+.md-typeset .question > summary {
+  background-color: transparent;
+}
+
+.md-typeset .question > summary::before {
+  background-color: var(--md-typeset-a-color);
+}
+
+.md-typeset .question > summary::after {
+  color: var(--md-typeset-a-color);
+}
+
+.md-typeset .question > :not(summary) code,
+.md-typeset .question .md-code__nav {
+  background-color: var(--md-default-bg-color);
+}
+
+/* The user guide shows the app as it looks on the reader's own kind of screen. */
+.md-typeset a:has(> .bh-slim) {
+  display: none;
+}
+
+@media (max-width: 44.9375em) {
+  .md-typeset a:has(> .bh-wide) {
+    display: none;
+  }
+
+  .md-typeset a:has(> .bh-slim) {
+    display: block;
+    max-width: 17rem;
+  }
+}
+
+/* Word lists: the explanation belongs to the word above it. */
+.md-typeset dd {
+  margin: 0.1rem 0 0.9rem;
+}
+
+.md-typeset dd > p {
+  margin: 0;
+}
+
+/* The Ko-fi button, to the right in the footer and below the text on a phone. */
+.md-footer-meta__inner {
+  position: relative;
+}
+
+html .md-footer-meta.md-typeset a.bh-kofi {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.9rem;
+  border-radius: 2rem;
+  background-color: #ff5e5b;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: none;
+  transition: background-color 125ms;
+}
+
+html .md-footer-meta.md-typeset a.bh-kofi:is(:hover, :focus-visible) {
+  background-color: #e64643;
+  color: #fff;
+}
+
+.bh-kofi svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  fill: currentcolor;
+}
+
+@media (min-width: 45em) {
+  html .md-footer-meta.md-typeset a.bh-kofi {
+    position: absolute;
+    top: 50%;
+    right: 0.8rem;
+    transform: translateY(-50%);
+  }
+}
+
+@media (max-width: 44.9375em) {
+  html .md-footer-meta.md-typeset a.bh-kofi {
+    display: flex;
+    width: fit-content;
+    margin: 0.5rem 0;
+  }
+}
+
+/* Icons on the cards on the home page. */
+.bh-icon svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-right: 0.3rem;
+  color: var(--md-typeset-a-color);
+  vertical-align: -0.3rem;
+}
