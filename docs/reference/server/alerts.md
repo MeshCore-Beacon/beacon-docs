@@ -178,8 +178,8 @@ An HTTP 200 response with the text `ok` confirms the public relay answered. On y
 instance, check `features.alertChannels.push` in `/api/v1/info` to see whether it offers push.
 To verify delivery all the way to a phone, use an enrolled app session and confirm receipt on that device.
 
-Leave `alerts.push.server` unset for the official Beacon app. Beacon treats the previous official
-address as the new default. For an older version, see
+Leave `alerts.push.server` unset to follow the default. If you set it, Beacon uses that address
+for delivery and reports it to the app in `/api/v1/info`. To switch from the old address, see
 [Move an existing server](../../admin/features/alerts.md#move-an-existing-server-to-pushmcbeaconnet).
 Beacon logs a warning for a custom relay, which requires its own app. If `push.enabled` is on
 without `push.id` or `BEACON_PUSH_SECRET`, startup stops with a message pointing to the

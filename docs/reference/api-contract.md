@@ -1955,9 +1955,9 @@ Every Beacon server sends push through the MeshCore Beacon push server, `feature
 (the official one is `https://push.mcbeacon.net`). Its API is documented in the
 [beacon-push README](https://github.com/MeshCore-Beacon/beacon-push/blob/main/README.md). The app:
 
-1. Reads `features.push` from `/info`. Without it the server does not send push. The app maps
-   the previous official relay address to the current one in both `/info` and saved registrations.
-   Existing handles, secrets and payload keys stay valid for the same Push ID.
+1. Reads `features.push` from `/info`. Without it the server does not send push. The app uses
+   the address in `features.push.server`. When an operator switches between the two official
+   hostnames, the app can reuse the handle, secret and payload key for the same Push ID.
 2. Gets its device token (APNs on iOS, FCM on Android), then `POST <push.server>/v1/handles`
    `{"pushId": "<features.push.pushId>", "platform": "ios"|"android", "token": "...", "apnsEnvironment": "sandbox"|"production"}`
    (`apnsEnvironment` on iOS only), which answers

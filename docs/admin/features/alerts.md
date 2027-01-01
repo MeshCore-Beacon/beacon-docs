@@ -59,18 +59,19 @@ If you lose the secret, get a new one at
 
 ## Move an existing server to push.mcbeacon.net
 
+Check `alerts.push.server` in `data/app/config.yaml` on the API host. Beacon uses the address you
+set, even after an upgrade.
+
+- If it points to `https://push.meshcorebeacon.ca`, change that line under `alerts.push` to
+  `server: https://push.mcbeacon.net` and run `docker compose restart app`.
+- If you left it unset, the next server release after 2.3.5 uses the new address by default.
+- If you already use the new address or run a custom relay, leave the setting alone.
+
 Keep your Push ID and `BEACON_PUSH_SECRET`. You do not need to register again.
 
-With push enabled, open `/api/v1/info` on your API server and check `features.push.server`.
-If it says `https://push.mcbeacon.net`, you are done. Beacon versions with the new default also
-recognize the previous official address in `alerts.push.server`. You can remove that setting to
-follow the default.
-
-If an older version still reports the previous official address, set
-`server: https://push.mcbeacon.net` under `alerts.push` in `data/app/config.yaml`. Restart with
-`docker compose restart app` on the API host and check `/api/v1/info` again. Older versions may
-warn that the new address is unofficial because they only recognize the previous name.
-Leave custom relays unchanged.
+With push enabled, open `/api/v1/info` on the API host and check `features.push.server`.
+After the move it should show `https://push.mcbeacon.net`. Older versions may warn that the new
+address is unofficial because they only recognize the previous name.
 
 ## Check that it works
 
