@@ -136,7 +136,7 @@ your local beacon-server as the device sees it: your computer's LAN address (for
 ## Checklist before opening a docs PR
 
 - **Docs match reality.** If you change a variable, path, command or image name, check it
-  against the actual files in `docker-deployment-*/` and `app_config/`, and against the code
+  against the actual files in `docker-deployment-*/` and `config-examples/`, and against the code
   in beacon-server or beacon-web when the behaviour lives there.
 - **The site builds.** `uv run zensical build --clean --strict` reports no issues, and anchors match a
   heading. Preview your change with `uv run zensical serve` at
@@ -160,7 +160,7 @@ your local beacon-server as the device sees it: your computer's LAN address (for
 - Prefer concrete, copy-pasteable commands over prose, in fenced blocks with a language tag.
 - One page, one job. Headings are things a reader searches for, not categories.
 - Keep tables in step with the example config files; when a key changes, update
-  `app_config/config.yaml.example` and the page that describes it in the same PR.
+  `config-examples/config.yaml.example` and the page that describes it in the same PR.
 - Documentation lives in `docs/` and is listed in `nav` in `zensical.toml`. Do not add
   READMEs in other folders.
 - Put a page where its reader looks: `docs/user/` for people who use Beacon or own an observer,
@@ -187,13 +187,13 @@ your local beacon-server as the device sees it: your computer's LAN address (for
 The deployment folders are meant to be copied to a server and run as-is. When editing one:
 
 - Keep the folder self-contained: `docker-compose.yml`, the `data/` tree, and a `.env` the
-  user creates from `app_config/.env.example`.
-- Every variable a user must set appears in `app_config/.env.example` (for `.env`) or
-  `app_config/config.yaml.example` (for app config), and in [config.yaml](../reference/server/config-file.md).
+  user creates from `config-examples/.env.example`.
+- Every variable a user must set appears in `config-examples/.env.example` (for `.env`) or
+  `config-examples/config.yaml.example` (for app config), and in [config.yaml](../reference/server/config-file.md).
 - Keep service names and Caddyfile upstreams consistent; the proxy must resolve the names it
   proxies to.
 - A new deployment type gets its own `docker-deployment-typeN/` folder, Caddyfile templates
-  under `app_config/caddy/`, and a page in `docs/`.
+  under `config-examples/caddy/`, and a page in `docs/`.
 
 ## Commit messages
 
@@ -224,11 +224,11 @@ Versioning, image tags and the release flow are in
 ```
 docker-deployment-type1/   all-in-one Docker Compose deployment
 docker-deployment-type2/   split server and web deployment
-app_config/                example .env and config.yaml, proxy configs (Caddy, nginx, Apache), fail2ban
+config-examples/           example .env and config.yaml, proxy configs (Caddy, nginx, Apache), fail2ban,
+                           and the project's own push relay
 docs/                      the documentation site
 zensical.toml              site configuration and navigation
 demo/                      demo instance with an invented network, for screenshots
-deploy/push/               files for the project's own push relay
 logos/                     brand assets
 AGENTS.md                  instructions for AI agents
 ```

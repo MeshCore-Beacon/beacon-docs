@@ -1,5 +1,5 @@
 # Beacon configuration for the type 1 (all-in-one) Docker deployment.
-# Full reference: app_config/config.yaml.example.
+# Full reference: config-examples/config.yaml.example.
 # Durations are Go strings (30s, 1h, 168h); negative values prevent startup
 # (observers.delete_after excepted, where nonpositive disables it).
 

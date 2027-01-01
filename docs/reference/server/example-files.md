@@ -7,16 +7,16 @@ The files in the repo that other pages refer to, shown as they are in this versi
 Every `config.yaml` key with its default. [config.yaml](config-file.md#configyaml) is the map
 of what each block does.
 
-```yaml title="app_config/config.yaml.example"
---8<-- "app_config/config.yaml.example"
+```yaml title="config-examples/config.yaml.example"
+--8<-- "config-examples/config.yaml.example"
 ```
 
 ## .env
 
 The template for `.env` in both the all-in-one stack and the split server host.
 
-```bash title="app_config/.env.example"
---8<-- "app_config/.env.example"
+```bash title="config-examples/.env.example"
+--8<-- "config-examples/.env.example"
 ```
 
 ## Split web host .env
@@ -39,16 +39,16 @@ The proxy config the all-in-one stack runs.
 
 See [nginx](proxy.md#nginx).
 
-```nginx title="app_config/nginx/beacon.conf"
---8<-- "app_config/nginx/beacon.conf"
+```nginx title="config-examples/nginx/beacon.conf"
+--8<-- "config-examples/nginx/beacon.conf"
 ```
 
 ## Apache
 
 See [Apache](proxy.md#apache).
 
-```apache title="app_config/apache/analyzer-vhost.snippet.conf"
---8<-- "app_config/apache/analyzer-vhost.snippet.conf"
+```apache title="config-examples/apache/analyzer-vhost.snippet.conf"
+--8<-- "config-examples/apache/analyzer-vhost.snippet.conf"
 ```
 
 ## fail2ban jails
@@ -57,12 +57,12 @@ Read [Abuse controls and fail2ban](fail2ban.md) before you enforce these.
 
 === "Caddy"
 
-    ```ini title="app_config/fail2ban/caddy/jail.d/beacon-http.conf"
-    --8<-- "app_config/fail2ban/caddy/jail.d/beacon-http.conf"
+    ```ini title="config-examples/fail2ban/caddy/jail.d/beacon-http.conf"
+    --8<-- "config-examples/fail2ban/caddy/jail.d/beacon-http.conf"
     ```
 
 === "Apache"
 
-    ```ini title="app_config/fail2ban/apache/jail.d/beacon-http.conf"
-    --8<-- "app_config/fail2ban/apache/jail.d/beacon-http.conf"
+    ```ini title="config-examples/fail2ban/apache/jail.d/beacon-http.conf"
+    --8<-- "config-examples/fail2ban/apache/jail.d/beacon-http.conf"
     ```

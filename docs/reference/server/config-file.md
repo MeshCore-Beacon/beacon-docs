@@ -5,7 +5,7 @@ Everything that describes your network and the features you turn on. Secrets and
 
 ## config.yaml
 
-[`app_config/config.yaml.example`](example-files.md#configyaml) documents every key with
+[`config-examples/config.yaml.example`](example-files.md#configyaml) documents every key with
 its default and is the file to copy from. This is a map of what each block is for, so you know
 which ones to read.
 

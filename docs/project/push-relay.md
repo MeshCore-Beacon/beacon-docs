@@ -26,7 +26,7 @@ starting point.
 
 ## Set up
 
-1. Copy the `deploy/push/` folder from this repo to `/opt/docker/beacon-push` and create the folders the relay writes to. The
+1. Copy the `config-examples/push-relay/` folder from this repo to `/opt/docker/beacon-push` and create the folders the relay writes to. The
     container runs as uid 10001:
 
     ```bash

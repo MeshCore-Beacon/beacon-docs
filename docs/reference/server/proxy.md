@@ -106,7 +106,7 @@ validated client address, never a header the client could have set.
 
 ## nginx
 
-[`app_config/nginx/beacon.conf`](example-files.md#nginx) is a complete server block for
+[`config-examples/nginx/beacon.conf`](example-files.md#nginx) is a complete server block for
 nginx on the host in front of the containers. The essentials:
 
 ```nginx
@@ -142,7 +142,7 @@ ports, the app sees the Docker network's gateway as the peer, so trust the compo
 
 ## Apache
 
-Apache works the same way. [`app_config/apache/analyzer-vhost.snippet.conf`](example-files.md#apache)
+Apache works the same way. [`config-examples/apache/analyzer-vhost.snippet.conf`](example-files.md#apache)
 is a working virtual host snippet, including the `RequestHeader set X-Real-IP` line that
 replaces whatever the client sent. Proxy `/.well-known/beacon-push` to beacon-server next to
 your `/api` and `/ws` rules:

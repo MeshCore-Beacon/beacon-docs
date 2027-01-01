@@ -18,7 +18,7 @@ server already runs nginx or Apache, or if you put Beacon behind Cloudflare.
 
     === "nginx"
 
-        Copy [`app_config/nginx/beacon.conf`](../../reference/server/example-files.md#nginx) to
+        Copy [`config-examples/nginx/beacon.conf`](../../reference/server/example-files.md#nginx) to
         `/etc/nginx/conf.d/` and set your domain and certificate paths.
 
         ```bash
@@ -28,7 +28,7 @@ server already runs nginx or Apache, or if you put Beacon behind Cloudflare.
     === "Apache"
 
         Add the lines from
-        [`app_config/apache/analyzer-vhost.snippet.conf`](../../reference/server/example-files.md#apache)
+        [`config-examples/apache/analyzer-vhost.snippet.conf`](../../reference/server/example-files.md#apache)
         to your HTTPS virtual host, and these after them:
 
         ```apache

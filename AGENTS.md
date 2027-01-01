@@ -226,7 +226,7 @@ Press ++ctrl+c++ to stop.
 - Abbreviations are explained in `docs/includes/abbreviations.md`, one per line: `*[SNR]: Signal-to-noise ratio`.
   They then work on every page, so do not explain them with markup on a page.
 - To show a file from the repo, embed it in `docs/reference/server/example-files.md` with
-  `--8<-- "app_config/.env.example"` inside a code block. Do not copy its contents.
+  `--8<-- "config-examples/.env.example"` inside a code block. Do not copy its contents.
 
 ### Navigation
 
@@ -285,8 +285,12 @@ requests fails if a page is gone without a redirect.
   Update `nav` too, and search for links to the page.
 - `site_url` in `zensical.toml` is the address of the site, `https://mcbeacon.net/`. Instant navigation needs it
   to be right.
-- The deployment folders and `app_config/` are used on real servers. Do not change what they do as part of a
+- The deployment folders and `config-examples/` are used on real servers. Do not change what they do as part of a
   documentation change.
+- Never move or rename `docker-deployment-type1/` or `docker-deployment-type2/`. People run Beacon inside them,
+  with the database in a folder that git does not track. After a move, `git pull` would leave it behind and
+  Beacon would start empty.
+- Files that people copy from belong in `config-examples/`.
 
 ## Before you say it is done
 

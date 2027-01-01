@@ -23,7 +23,7 @@ IPv6. Do this first, because Beacon needs it to get an HTTPS certificate.
 ```bash
 git clone https://github.com/MeshCore-Beacon/beacon-docs.git
 cd beacon-docs/docker-deployment-type1
-cp ../app_config/.env.example .env
+cp ../config-examples/.env.example .env
 ```
 
 Run all the commands below from this folder.

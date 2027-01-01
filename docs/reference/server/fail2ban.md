@@ -10,8 +10,8 @@ Use the files that match your proxy:
 
 | Shape | Edge | Files |
 |---|---|---|
-| Caddy in Docker (type 1, e.g. dev.meshcore.ca; the type 2 server host has the same Caddy files under `docker-deployment-type2/server/`) | `docker-deployment-type1/data/Caddy/…` | `app_config/fail2ban/caddy/` |
-| Host Apache in front of the containers (analyzer.meshmapper.net) | `app_config/apache/analyzer-vhost.snippet.conf` | `app_config/fail2ban/apache/` |
+| Caddy in Docker (type 1, e.g. dev.meshcore.ca; the type 2 server host has the same Caddy files under `docker-deployment-type2/server/`) | `docker-deployment-type1/data/Caddy/…` | `config-examples/fail2ban/caddy/` |
+| Host Apache in front of the containers (analyzer.meshmapper.net) | `config-examples/apache/analyzer-vhost.snippet.conf` | `config-examples/fail2ban/apache/` |
 
 ## 1. Access log, client address and block list
 
@@ -64,8 +64,8 @@ Three jails per box, same thresholds:
 All three use `backend = polling` (the Debian default `systemd` cannot tail files) and a flat 10 min ban.
 The jail files expect the log at `/opt/docker/beacon/data/Caddy/logs/access.json` (Caddy) or
 `/var/log/apache2/analyzer-ssl-access.log` (Apache); change `logpath` in `jail.d/beacon-http.conf`
-if yours is elsewhere. Install from `app_config/fail2ban/caddy/` or
-`app_config/fail2ban/apache/`, whichever matches the box ([the jail files](example-files.md#fail2ban-jails)):
+if yours is elsewhere. Install from `config-examples/fail2ban/caddy/` or
+`config-examples/fail2ban/apache/`, whichever matches the box ([the jail files](example-files.md#fail2ban-jails)):
 
 ```bash
 sudo cp filter.d/*.conf /etc/fail2ban/filter.d/

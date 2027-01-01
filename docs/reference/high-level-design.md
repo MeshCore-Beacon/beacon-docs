@@ -865,7 +865,7 @@ server:
 ```
 
 Every environment variable is in [Environment variables](server/environment.md#server-environment-variables). The
-full reference with every `config.yaml` key and default is [`app_config/config.yaml.example`](server/example-files.md#configyaml).
+full reference with every `config.yaml` key and default is [`config-examples/config.yaml.example`](server/example-files.md#configyaml).
 Invalid values (bad CIDRs, out-of-range MeshMapper intervals, scopes without a configured region,
 retention under 24h) fail startup rather than being ignored.
 

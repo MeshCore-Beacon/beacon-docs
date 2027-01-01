@@ -28,7 +28,7 @@ flowchart TD
     ```bash
     git clone https://github.com/MeshCore-Beacon/beacon-docs.git
     cd beacon-docs/docker-deployment-type2/server
-    cp ../../app_config/.env.example .env
+    cp ../../config-examples/.env.example .env
     ```
 
 2. Fill in `.env`:
