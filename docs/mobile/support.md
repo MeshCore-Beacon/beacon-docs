@@ -1,28 +1,51 @@
 # BEACON Mobile Support
 
-BEACON Mobile is the iOS and Android client for Beacon, the real-time MeshCore
-packet analyzer.
+BEACON Mobile is the iOS and Android app for Beacon, a packet analyzer for MeshCore.
+
+[:fontawesome-brands-app-store-ios: App Store](https://apps.apple.com/app/id6818921013){ .md-button .md-button--primary }
+[:fontawesome-brands-google-play: Google Play](https://play.google.com/store/apps/details?id=meshcorebeacon.app){ .md-button .md-button--primary }
 
 ## Getting started
 
-On first launch, tap **Add server** and enter the address of a Beacon server;
-live packets, the map and analytics then appear right away. To add more servers
-or switch between them, open **Settings → Servers**.
-Running your own server is covered in the
-[deployment guide](https://github.com/MeshCore-Beacon/beacon-docs#readme).
+1. Open the app and tap **Add server**.
+2. Enter the address of a Beacon server, such as `https://beacon.example.com`. It is the same address
+   you use in a browser.
 
-## Beta testing
+The app has no server of its own. Ask your local MeshCore community for the address, or
+[run your own](../admin/install/one-server.md).
 
-- **iPhone and iPad:** join through the public TestFlight link and send feedback
-  from the TestFlight app (take a screenshot in BEACON to attach it).
-- **Android:** join the Google Play testing program from the opt-in link, then
-  leave feedback on the app's Play page.
+To add more servers, open **Settings → Servers**. Switch between them with the server button at the
+top.
 
-## Report a problem or request a feature
+## Using the app
 
-[Open an issue on GitHub](https://github.com/MeshCore-Beacon/beacon-flutter-app/issues)
-with your device model, OS version, the app version (Settings → About) and what
+The app has the same pages as the website, and the [user guide](../user/index.md) covers both.
+
+- **Sign in** opens the website in your browser. Choose **Continue** there to return to the app. See
+  [Your account](../user/accounts.md#sign-in).
+- **Notifications** need an account on a server that offers them. Turn on alerts for radios in your
+  Atlas as described in [Alerts](../user/alerts.md).
+- **Theme and language** are in **Settings**.
+- New packets arrive only while the app is open. When you return to it, the app fetches what you
+  missed.
+
+## Problems
+
+| What you see | What to do |
+|---|---|
+| This address did not return Beacon API data | Check the address. It should be the site itself, without a path after the name. |
+| Could not connect to this server | Open the address in your phone's browser. If that fails too, the server is down or your connection is. |
+| Update BEACON to continue | The server needs a newer app. Update it, or choose another server. |
+| No notifications | Check that push is on in your profile and that the phone allows notifications from BEACON. |
+
+If that does not help, [open an issue on GitHub](https://github.com/MeshCore-Beacon/beacon-flutter-app/issues).
+Include your phone model, its system version, the app version from **Settings → About** and what
 happened.
+
+## Beta feedback
+
+If you already test the app, send feedback through TestFlight on iPhone or iPad, or use the
+feedback section on the app's Google Play page on Android.
 
 ## Contact
 

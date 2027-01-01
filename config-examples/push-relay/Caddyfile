@@ -1,0 +1,5 @@
+# Older servers and phones still use the previous address.
+push.mcbeacon.net, push.meshcorebeacon.ca {
+	encode zstd gzip
+	reverse_proxy beacon-push:8080
+}

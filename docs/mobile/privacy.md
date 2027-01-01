@@ -1,6 +1,6 @@
 # BEACON Mobile Privacy Policy
 
-_Last updated: November 30, 2026_
+_Last updated: January 1, 2027_
 
 BEACON Mobile ("the app") is an open-source iOS and Android client for Beacon, a
 real-time analyzer for MeshCore radio mesh networks. This policy explains what
@@ -89,7 +89,8 @@ To work, the app connects to:
 3. **Push notifications.** Only on a server that sends alerts by push, and only
    while you are signed in there: the app gets a push token from Apple's or
    Google's notification service and registers it with the MeshCore Beacon push
-   server at `push.meshcorebeacon.ca` (see Push notifications above).
+   server at `push.mcbeacon.net` or its previous address, `push.meshcorebeacon.ca`, depending on the
+   Beacon server's settings (see Push notifications above).
 
 The app sends no personal information to these services beyond what any network
 request carries, such as your IP address.

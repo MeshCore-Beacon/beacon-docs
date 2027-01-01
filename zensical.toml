@@ -1,0 +1,252 @@
+# Preview locally:  uv run zensical serve
+# Build to site/:   uv run zensical build --clean --strict
+
+[project]
+site_name = "MeshCore Beacon"
+site_description = "Deploy and operate MeshCore Beacon, a live analyzer for MeshCore mesh networks."
+# Where the site is published. Instant navigation needs it.
+site_url = "https://mcbeacon.net/"
+repo_url = "https://github.com/MeshCore-Beacon/beacon-docs"
+repo_name = "beacon-docs"
+# Shown in the footer of every page.
+copyright = 'Beacon is licensed under the <a href="https://github.com/MeshCore-Beacon/beacon-docs/blob/main/LICENSE">GNU Affero General Public License v3.0</a>. <a class="bh-kofi" href="https://ko-fi.com/mralders0n"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><path fill="currentColor" d="M152-16c-13.3 0-24 10.7-24 24 0 38.9 23.4 59.4 39.1 73.1l1.1 1C184.5 96.4 192 103.9 192 120c0 13.3 10.7 24 24 24s24-10.7 24-24c0-38.9-23.4-59.4-39.1-73.1l-1.1-1C183.5 31.7 176 24.1 176 8c0-13.3-10.7-24-24-24M96 192c-17.7 0-32 14.3-32 32v192c0 53 43 96 96 96h192c41.8 0 77.4-26.7 90.5-64h5.5c70.7 0 128-57.3 128-128s-57.3-128-128-128zm352 192V256c35.3 0 64 28.7 64 64s-28.7 64-64 64M288 8c0-13.3-10.7-24-24-24S240-5.3 240 8c0 38.9 23.4 59.4 39.1 73.1l1.1 1C296.5 96.4 304 103.9 304 120c0 13.3 10.7 24 24 24s24-10.7 24-24c0-38.9-23.4-59.4-39.1-73.1l-1.1-1C295.5 31.7 288 24.1 288 8"/></svg>Support Beacon on Ko-fi</a>'
+edit_uri = "edit/dev/docs/"
+
+# Abbreviations are included in each page. The other files keep existing GitHub links working.
+# The site uses redirect_maps below for those paths.
+exclude_docs = """
+/includes/
+/api-contract.md
+/backup-export.md
+/configuration.md
+/getting-packets-in.md
+/high-level-design.md
+/operations.md
+/profiling.md
+/releases.md
+/reverse-proxy.md
+/upgrading.md
+"""
+
+nav = [
+  { "Home" = "index.md" },
+  { "User guide" = [
+    "user/index.md",
+    { "Start here" = [
+      { "New to Beacon" = "user/start.md" },
+      { "Finding your way around" = "user/first-look.md" },
+      { "Common questions" = "user/questions.md" },
+      { "Words in Beacon" = "user/words.md" },
+    ] },
+    { "The tabs" = [
+      { "Packets" = "user/packets.md" },
+      { "Channels" = "user/channels.md" },
+      { "Map" = "user/map.md" },
+      { "Nodes" = "user/nodes.md" },
+      { "Observers" = "user/observers.md" },
+      { "Routes" = "user/routes.md" },
+      { "Traces" = "user/traces.md" },
+      { "Atlas" = "user/atlas.md" },
+      { "Analytics" = "user/analytics.md" },
+    ] },
+    { "Your account" = [
+      { "Sign in and profile" = "user/accounts.md" },
+      { "Alerts" = "user/alerts.md" },
+    ] },
+    { "Telemetry" = [
+      { "Repeater telemetry" = "user/telemetry.md" },
+      { "Request telemetry" = "user/request-telemetry.md" },
+      { "Run a polling observer" = "user/observer-polling.md" },
+    ] },
+    { "Apps and assistants" = [
+      { "Phone app" = "mobile/support.md" },
+      { "Connect an MCP client" = "user/mcp.md" },
+      { "Privacy policy" = "mobile/privacy.md" },
+    ] },
+  ] },
+  { "Admin guide" = [
+    "admin/index.md",
+    { "Install" = [
+      { "Connect to a broker" = "admin/install/broker.md" },
+      { "Install on one server" = "admin/install/one-server.md" },
+      { "Install on two servers" = "admin/install/two-servers.md" },
+      { "Use your own web server" = "admin/install/proxy.md" },
+    ] },
+    { "Set up" = [
+      { "Change a setting" = "admin/setup/settings.md" },
+      { "Describe your network" = "admin/setup/network.md" },
+      { "Import from MeshMapper" = "admin/setup/meshmapper.md" },
+      { "Change how the site looks" = "admin/setup/website.md" },
+      { "Choose how long to keep data" = "admin/setup/storage.md" },
+    ] },
+    { "Optional features" = [
+      { "User accounts" = "admin/features/accounts.md" },
+      { "Alerts" = "admin/features/alerts.md" },
+      { "Repeater polling" = "admin/features/polling.md" },
+      { "Telemetry requests" = "admin/features/telemetry-requests.md" },
+      { "Set up MCP access" = "admin/features/mcp.md" },
+    ] },
+    { "Keep it running" = [
+      { "Check its health" = "admin/maintain/health.md" },
+      { "Update Beacon" = "admin/maintain/update.md" },
+      { "Back up and restore" = "admin/maintain/backup.md" },
+      { "Security checklist" = "admin/security/checklist.md" },
+      { "Block unwanted visitors" = "admin/security/block-clients.md" },
+      { "Troubleshooting" = "admin/maintain/troubleshooting.md" },
+    ] },
+  ] },
+  { "Reference" = [
+    "reference/index.md",
+    { "Settings" = [
+      { "config.yaml" = "reference/server/config-file.md" },
+      { "Environment variables" = "reference/server/environment.md" },
+      { "Example files" = "reference/server/example-files.md" },
+      { "Log messages" = "reference/server/log-messages.md" },
+    ] },
+    { "How it works" = [
+      { "High level design" = "reference/high-level-design.md" },
+      { "Running the server" = "reference/server/running.md" },
+      { "Brokers and topics" = "reference/server/mqtt.md" },
+      { "Reverse proxy" = "reference/server/proxy.md" },
+      { "User accounts" = "reference/server/accounts.md" },
+      { "Alerts" = "reference/server/alerts.md" },
+      { "Repeater polling" = "reference/server/polling.md" },
+      { "Telemetry requests" = "reference/server/telemetry-requests.md" },
+      { "MCP endpoint" = "reference/server/mcp.md" },
+      { "Atlas" = "reference/atlas.md" },
+      { "Data protection" = "reference/server/security.md" },
+      { "fail2ban" = "reference/server/fail2ban.md" },
+      { "Backup archive" = "reference/server/backup-archive.md" },
+    ] },
+    { "API" = [
+      { "API contract" = "reference/api-contract.md" },
+      { "Observer directory" = "reference/observer-directory.md" },
+    ] },
+    { "Large servers" = [
+      { "Deploying a release" = "reference/large/deploying.md" },
+      { "Settings" = "reference/large/settings.md" },
+      { "Database tuning" = "reference/large/database.md" },
+      { "Read models" = "reference/large/read-models.md" },
+      { "Plan checks" = "reference/large/plan-checks.md" },
+      { "Monitoring" = "reference/large/monitoring.md" },
+      { "CPU profiling" = "reference/large/profiling.md" },
+    ] },
+    { "Versions" = [
+      { "Version notes" = "reference/versions/index.md" },
+      { "Beacon 2.3" = "reference/versions/2.3.md" },
+      { "Beacon 2.1" = "reference/versions/2.1.md" },
+      { "Beacon 2.0" = "reference/versions/2.0.md" },
+      { "Releases and versioning" = "reference/releases.md" },
+      { "Design history" = "reference/design-history.md" },
+    ] },
+  ] },
+  { "Project" = [
+    "project/index.md",
+    { "Contributing" = "project/contributing.md" },
+    { "Taking screenshots" = "project/screenshots.md" },
+    { "Code of Conduct" = "project/code-of-conduct.md" },
+    { "Security policy" = "project/security-policy.md" },
+    { "Push relay" = "project/push-relay.md" },
+    { "Contributors" = "project/contributors.md" },
+  ] },
+]
+
+extra_css = ["stylesheets/extra.css"]
+extra_javascript = ["javascripts/slides.js"]
+
+[project.theme]
+language = "en"
+logo = "assets/logo.svg"
+favicon = "assets/logo.svg"
+features = [
+  "content.action.edit",
+  "content.code.annotate",
+  "content.code.copy",
+  "content.tabs.link",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.instant.progress",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.tabs.sticky",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[project.theme.icon]
+repo = "fontawesome/brands/github"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.betterem = {}
+def_list = {}
+pymdownx.details = {}
+# Like ???, but with an id, so other pages can link to a question.
+pymdownx.blocks.details = {}
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tasklist.custom_checkbox = true
+pymdownx.tasklist.clickable_checkbox = true
+zensical.extensions.glightbox.auto_caption = true
+# Embeds repo files in docs/reference/server/example-files.md. Paths are relative to the repo root.
+pymdownx.snippets.base_path = "."
+pymdownx.snippets.check_paths = true
+# Explanations shown when you point at an abbreviation, on every page.
+pymdownx.snippets.auto_append = ["docs/includes/abbreviations.md"]
+
+# Every page that moves or is removed needs its old path here. The pull request check requires it.
+[project.plugins.redirects.redirect_maps]
+"accounts.md" = "admin/features/accounts.md"
+"alerts.md" = "admin/features/alerts.md"
+"api-contract.md" = "reference/api-contract.md"
+"atlas.md" = "user/atlas.md"
+"backup-export.md" = "admin/maintain/backup.md"
+"configuration.md" = "admin/setup/settings.md"
+"getting-packets-in.md" = "admin/install/broker.md"
+"high-level-design.md" = "reference/high-level-design.md"
+"mcp.md" = "admin/features/mcp.md"
+"observer-directory.md" = "reference/observer-directory.md"
+"operations.md" = "admin/maintain/health.md"
+"profiling.md" = "reference/large/profiling.md"
+"releases.md" = "reference/releases.md"
+"repeater-polling.md" = "admin/features/polling.md"
+"reverse-proxy.md" = "admin/install/proxy.md"
+"security.md" = "admin/security/checklist.md"
+"telemetry-requests.md" = "admin/features/telemetry-requests.md"
+"troubleshooting.md" = "admin/maintain/troubleshooting.md"
+"upgrading.md" = "admin/maintain/update.md"
