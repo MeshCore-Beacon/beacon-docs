@@ -64,7 +64,7 @@ set, even after an upgrade.
 
 - If it points to `https://push.meshcorebeacon.ca`, change that line under `alerts.push` to
   `server: https://push.mcbeacon.net` and run `docker compose restart app`.
-- If you left it unset, the next server release after 2.3.5 uses the new address by default.
+- If you left it unset, Server 2.3.6 uses the new address by default.
 - If you already use the new address or run a custom relay, leave the setting alone.
 
 Keep your Push ID and `BEACON_PUSH_SECRET`. You do not need to register again.

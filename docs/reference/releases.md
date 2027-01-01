@@ -6,7 +6,7 @@ From 2.0.0, beacon-server and beacon-web share the same major and minor version.
 move on their own: server 2.3.3 shipped with web 2.3.2. Keep both on the same `X.Y`. BEACON
 Mobile follows the same rule; see [BEACON Mobile](#beacon-mobile).
 
-Server 2.3.5 keeps the minimum Beacon Web and BEACON Mobile versions at 2.3.4. Check
+Server 2.3.6 keeps the minimum Beacon Web and BEACON Mobile versions at 2.3.4. Check
 `minWebVersion` and `minAppVersion` at `GET /api/v1/info` for the minimums on your server.
 When a release raises either minimum, follow its instructions in [Update Beacon](../admin/maintain/update.md).
 
