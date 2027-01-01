@@ -1,0 +1,18 @@
+[project]
+name = "beacon-docs"
+version = "0"
+description = "MeshCore Beacon documentation site"
+requires-python = ">=3.11"
+dependencies = [
+    "zensical>=0.1.8",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+demo = [
+    "aiohttp>=3.14.5",
+    "pillow>=13.0.0",
+    "playwright>=1.66.1",
+]

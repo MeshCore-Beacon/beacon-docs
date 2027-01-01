@@ -56,7 +56,7 @@
 		}
 	}
 
-	# MCP endpoint for AI assistants; beacon-server answers it only while mcp.enabled is on
+	# beacon-server answers /mcp only when mcp.enabled is on
 	handle /mcp {
 		respond @blocked_ip "Forbidden" 403 {
 			close
